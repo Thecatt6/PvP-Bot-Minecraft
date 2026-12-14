@@ -392,6 +392,7 @@ public final class ArenaDuelli implements FabricClientGameTest {
 		RegoleOttimali.provaClassico(candidato, seed);
 		String stato = BotNeurale.avvia(mc);
 		if (!BotNeurale.attivo()) throw new IllegalStateException(stato);
+		if (!stato.contains("mira: tua")) throw new IllegalStateException("Rete di mira dell'arena non caricata: " + stato);
 	}
 
 	private static void salva(ArrayList<RisultatoConMira> risultati, Confronto confronto) {

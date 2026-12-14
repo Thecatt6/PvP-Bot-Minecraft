@@ -53,16 +53,26 @@ e restano solo sul tuo PC. Menu aperti, morte e modalità spettatore non vengono
 Tieni gli oggetti sempre negli stessi slot (spada in 1, blocchi in 2–3...).
 Con 3 ore di PvP la rete ha abbastanza dati per somigliarti davvero.
 
-## 3. Allenare la rete (sul PC, con Python 3.10+)
+## 3. Allenare la rete (sul PC, con Python 3.11+)
 
 ```
 cd allenamento
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 python allena.py --dati "PERCORSO/.minecraft/autoattacco/dati" --uscita "PERCORSO/.minecraft/autoattacco/modello.json"
 ```
 
 Su Windows `PERCORSO/.minecraft` di solito è `%APPDATA%\.minecraft`.
 Le registrazioni fatte con una versione diversa della mod vengono saltate.
+
+I trainer riservano le sessioni più recenti per la validazione, senza dividere lo stesso incontro
+fra allenamento e validazione. Con una sola sessione usano la coda e lasciano un margine di cinque tick.
+Per misurare il risultato finale, tieni altre due o tre registrazioni fuori da `dati` dall'inizio.
+
+Puoi allenare anche la rete dedicata alla mira, da mettere accanto a `modello.json`:
+
+```bash
+python allena_mira.py --dati "PERCORSO/.minecraft/autoattacco/dati" --uscita "PERCORSO/.minecraft/autoattacco/mira.json"
+```
 
 Alla fine vedi:
 - quanto spesso fai ogni azione vs quanto la sceglie la rete;
@@ -136,9 +146,19 @@ Senza nessun bersaglio entro 6 blocchi e con il mirino sul nulla, il bot lascia 
 sinistri che vuole la rete (`CLIC_A_VUOTO` in `BotNeurale.java`, uguale in `valuta.py`). Tu il 95% dei clic li fai
 con l'avversario entro 6 blocchi; la rete da 6 a 12 blocchi cliccava 15-20 volte più di te.
 
-### Calibrare con il simulatore
+### Valutare e calibrare con il simulatore
 
-Su 2–3 registrazioni **non usate per allenare** (spostale fuori dalla cartella `dati` prima di `allena.py`):
+Per misurare un modello già allenato, usa le registrazioni tenute da parte senza opzioni di calibrazione:
+
+```bash
+python valuta.py --modello modello.json --sessione test/A.csv test/B.csv
+```
+
+Il simulatore riproduce le osservazioni registrate e confronta mira, pause e frequenza dei comandi.
+Per verificare le reazioni di Minecraft, il movimento e i risultati del combattimento serve l'arena locale.
+
+Se vuoi calibrare, usa un gruppo di registrazioni distinto da quello di prova. Le opzioni di
+calibrazione scrivono direttamente nel modello:
 
 ```
 python valuta.py --modello modello.json --sessione A.csv B.csv C.csv --calibra --calibra-tasti --calibra-clic --calibra-mira

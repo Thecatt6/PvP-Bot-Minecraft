@@ -12,6 +12,11 @@
 /.minecraft/
 /autoattacco/
 /allenamento/dati/
+/allenamento/.venv/
+/allenamento/*.csv
+/allenamento/modello*.json
+/allenamento/mira*.json
+__pycache__/
 /modelli/
 /registrazioni/
 /dati/
