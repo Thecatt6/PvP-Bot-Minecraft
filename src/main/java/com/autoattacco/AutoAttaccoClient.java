@@ -76,6 +76,16 @@ public class AutoAttaccoClient implements ClientModInitializer {
 		return prendoIo;
 	}
 
+	/** Questi comandi del bot vengono consumati a fine tick. Hanno già la precedenza sul prossimo clic. */
+	static boolean cambioControlloInAttesa() {
+		return clicPremuto(tastoPrendoIo) || clicPremuto(tastoBot) || clicPremuto(tastoToggle)
+				|| clicPremuto(tastoRegistra) || clicPremuto(tastoMenu);
+	}
+
+	static boolean clicPremuto(KeyMapping tasto) {
+		return tasto != null && ((KeyMappingAccessor) tasto).autoattacco$getClickCount() > 0;
+	}
+
 	/** Chiude la modalità correzione (es. quando muori): il bot riprende da solo. */
 	public static void smettiDiCorreggere() {
 		prendoIo = false;

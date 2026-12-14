@@ -289,6 +289,8 @@ public final class BotNeurale {
 			RegoleOttimali.clicFatto();
 			memoria.segnaClicUltimoTick(slot);
 			RegistroBot.segnaClicInAttesa(slot);
+			RegistroCorrezioni.segnaClicContesto(slot);
+			DiarioBot.segnaClicInAttesa();
 		}
 	}
 

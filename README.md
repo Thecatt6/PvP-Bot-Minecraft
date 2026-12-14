@@ -263,6 +263,10 @@ sull'avversario nei duelli classici privati. L'aiuto termina al primo colpo a se
 18 tick dall'acquisizione del bersaglio. Il tempo di reazione e le condizioni del clic restano quelli
 del preset. L'opzione è attiva di base e si può spegnere dal menu o con `mira_apertura=false`.
 
+In **Regole ottimali**, **Clic sincronizzato** ricontrolla il bersaglio del duello privato quando
+Minecraft legge i tasti. Scarta l'intenzione se il mirino si è spostato e dà precedenza ai clic
+manuali, al cambio di slot e ai comandi del bot. Per spegnerlo usa il menu o `clic_sincrono=false`.
+
 La ricarica dell'arma e la finestra di immunità dopo un danno sono due meccaniche distinte. La ricarica è arrivata con 1.9. Dopo un colpo, la finestra di danno può ancora accettare parte di un colpo più forte. [Note di Mojang sulla Combat Update](https://bugs.mojang.com/api/issue-attachment-get?attachmentId=248394) · [Danno in 1.8](https://rocco.dev/blog/minecraft-pvp-damage/) · [Parata con spada](https://minecraft.wiki/w/Sword_blocking) · [Storia del rinculo](https://minecraft.wiki/w/Knockback_(mechanic)) · [Tecniche PvP](https://minecraftpvpwiki.com/wiki/pvp-techniques)
 
 Per il confronto in arena lancia questo comando dalla cartella `codice`. Usa il modello e le regole del pacchetto, gli stessi tre avversari automatici per entrambe le versioni e la salute calcolata dal server. Il terminale indica il percorso di `arena-duelli-classico.csv` nella riga `ARENA_REPORT`.
@@ -285,6 +289,11 @@ entro 1,4 blocchi dagli occhi del bot alla hitbox avversaria.
 
 Per confrontare **Mira in apertura**, usa `-PconfrontoArena=apertura`. Il report
 `arena-confronto-apertura.csv` include anche il primo tick del client con l'avversario nel mirino.
+
+Per confrontare **Clic sincronizzato**, usa `-PconfrontoArena=clic`. In
+`arena-confronto-clic.csv` trovi le intenzioni, i clic inviati e i tentativi scartati al controllo del
+mirino. Puoi cambiare il seme delle decisioni del bot con `-PsemeArena=20261220`. Ogni coppia usa
+lo stesso seme per entrambe le versioni.
 
 ## Limiti onesti
 

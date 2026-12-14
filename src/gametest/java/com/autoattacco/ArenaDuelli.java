@@ -67,6 +67,7 @@ public final class ArenaDuelli implements FabricClientGameTest {
 				? confrontoMira ? Confronto.MIRA : confrontoDistanza ? Confronto.DISTANZA : Confronto.TEMPISMO
 				: Confronto.valueOf(nomeConfronto.toUpperCase(Locale.ROOT));
 		int coppie = Integer.getInteger("autoattacco.arena.coppie", 6);
+		long seme = Long.getLong("autoattacco.arena.seme", 20261211L);
 		if (coppie < 1) throw new IllegalArgumentException("Serve almeno una coppia di duelli.");
 		if (contesto.computeOnClient(CombattimentoClassico::mondoPrivato)) {
 			throw new IllegalStateException("Il menu iniziale è stato classificato come mondo privato.");
@@ -126,8 +127,13 @@ public final class ArenaDuelli implements FabricClientGameTest {
 			for (int i = 0; i < coppie; i++) {
 				int coppia = i + 1;
 				boolean candidatoPrima = i % 2 != 0;
-				risultati.add(gioca(contesto, server, giocatore, coppia, candidatoPrima, confronto));
-				risultati.add(gioca(contesto, server, giocatore, coppia, !candidatoPrima, confronto));
+				risultati.add(gioca(contesto, server, giocatore, coppia, candidatoPrima, confronto, seme + coppia));
+				risultati.add(gioca(contesto, server, giocatore, coppia, !candidatoPrima, confronto, seme + coppia));
+			}
+			if (confronto == Confronto.CLIC && risultati.stream()
+					.filter(r -> r.variante().equals(Confronto.CLIC.candidato))
+					.noneMatch(r -> r.clic().clicEmessi() > 0)) {
+				throw new IllegalStateException("Il confronto non ha esercitato il clic sincronizzato.");
 			}
 		} finally {
 			contesto.runOnClient(mc -> {
@@ -232,7 +238,38 @@ public final class ArenaDuelli implements FabricClientGameTest {
 					&& hit.getEntity().getUUID().equals(rivale), 160);
 			contesto.waitTicks(22);
 			verificaAssenzaRicarica(server);
-			contesto.runOnClient(mc -> KeyMapping.click(KeyMappingHelper.getBoundKeyOf(mc.options.keyAttack)));
+			contesto.runOnClient(mc -> {
+				var p = mc.player;
+				var bersaglio = mc.level.getPlayerByUUID(rivale);
+				int slot = p.getInventory().getSelectedSlot();
+				ClicDuello.azzera();
+				ClicDuello.prenota(p, bersaglio, (slot + 1) % 9);
+				if (ClicDuello.provaClic(mc) >= 0) {
+					throw new IllegalStateException("Il clic sincronizzato usa uno slot diverso da quello prenotato.");
+				}
+				var mirino = mc.hitResult;
+				mc.hitResult = null;
+				try {
+					ClicDuello.prenota(p, bersaglio, slot);
+					if (ClicDuello.provaClic(mc) >= 0 || ClicDuello.misure().mirinoPerso() != 1) {
+						throw new IllegalStateException("Il clic sincronizzato non ha scartato il tentativo a mirino vuoto.");
+					}
+				} finally {
+					mc.hitResult = mirino;
+				}
+				var tastoSlot = mc.options.keyHotbarSlots[(slot + 1) % 9];
+				KeyMapping.click(KeyMappingHelper.getBoundKeyOf(tastoSlot));
+				ClicDuello.prenota(p, bersaglio, slot);
+				if (ClicDuello.provaClic(mc) >= 0 || !tastoSlot.consumeClick()) {
+					throw new IllegalStateException("Il clic sincronizzato non ha dato priorità al cambio di slot.");
+				}
+				KeyMapping.click(KeyMappingHelper.getBoundKeyOf(mc.options.keyAttack));
+				ClicDuello.prenota(p, bersaglio, slot);
+				if (ClicDuello.provaClic(mc) >= 0 || ClicDuello.misure().clicEmessi() != 0) {
+					throw new IllegalStateException("Il clic sincronizzato ha duplicato un clic già presente.");
+				}
+				verificaRegistriClic(p, slot);
+			});
 			contesto.waitTicks(10);
 			float vita = server.computeOnServer(s -> round.avversario.getHealth());
 			if (Math.abs(VITA_INIZIALE - vita - 6) > 0.1) {
@@ -241,6 +278,39 @@ public final class ArenaDuelli implements FabricClientGameTest {
 			System.out.printf(Locale.ROOT, "ARENA_CONTROL danno=%.2f%n", VITA_INIZIALE - vita);
 		} finally {
 			togliRivale(server);
+		}
+	}
+
+	private static void verificaRegistriClic(net.minecraft.client.player.LocalPlayer p, int slot) {
+		float[] oss = new float[Osservazione.N_OSSERVAZIONI];
+		float[] azione = new float[Osservazione.N_AZIONI];
+		float[] extra = {0, 0, 0, 0, -1, Osservazione.ROTAZIONE_MAX, 0};
+		DiarioBot.apri();
+		DiarioBot.scrivi(p, oss, azione, azione, 0, -1, "arena");
+		DiarioBot.segnaClicInAttesa();
+		DiarioBot.chiudi();
+		RegistroCorrezioni.azzeraTotali();
+		RegistroCorrezioni.contesto(oss, azione, extra);
+		RegistroCorrezioni.segnaClicContesto(slot);
+		RegistroCorrezioni.inizia();
+		RegistroCorrezioni.correzione(oss, azione, extra);
+		RegistroCorrezioni.fine();
+		verificaCampoCsv("diario_bot", "clic_sinistro");
+		verificaCampoCsv("correzioni", "a_clic_sinistro");
+		verificaCampoCsv("correzioni", "x_clic_sinistro");
+		verificaCampoCsv("correzioni", "a_slot_con_clic" + slot);
+	}
+
+	private static void verificaCampoCsv(String sottocartella, String campo) {
+		try (var file = Files.list(Registratore.cartellaBase().resolve(sottocartella))) {
+			Path csv = file.filter(p -> p.toString().endsWith(".csv")).max(Path::compareTo).orElseThrow();
+			var righe = Files.readAllLines(csv);
+			int colonna = java.util.Arrays.asList(righe.get(0).split(",")).indexOf(campo);
+			if (colonna < 0 || Float.parseFloat(righe.get(1).split(",", -1)[colonna]) != 1f) {
+				throw new IllegalStateException("Clic sincronizzato assente in " + sottocartella + "/" + campo);
+			}
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
 		}
 	}
 
@@ -263,7 +333,7 @@ public final class ArenaDuelli implements FabricClientGameTest {
 	}
 
 	private RisultatoConMira gioca(ClientGameTestContext contesto, TestServerContext server, UUID giocatore,
-	                        int coppia, boolean candidato, Confronto confronto) {
+	                        int coppia, boolean candidato, Confronto confronto, long seme) {
 		contesto.waitFor(mc -> mc.player != null && mc.player.isAlive(), 100);
 		UUID rivale = server.computeOnServer(s -> {
 			round = new Round(s, giocatore, coppia);
@@ -277,7 +347,8 @@ public final class ArenaDuelli implements FabricClientGameTest {
 				BotNeurale.provaMiraStabile(confronto == Confronto.MIRA ? candidato : null);
 				RegoleOttimali.provaDistanzaDuello(confronto == Confronto.DISTANZA ? candidato : null);
 				RegoleOttimali.provaMiraApertura(confronto == Confronto.APERTURA ? candidato : null);
-				avviaBot(mc, confronto != Confronto.TEMPISMO || candidato, 20261211L + coppia);
+				RegoleOttimali.provaClicSincrono(confronto == Confronto.CLIC ? candidato : null);
+				avviaBot(mc, confronto != Confronto.TEMPISMO || candidato, seme);
 			});
 			server.runOnServer(s -> round.iniziato = true);
 			contesto.waitFor(mc -> round.risultato != null, TICK_LIMITE * 3);
@@ -291,7 +362,7 @@ public final class ArenaDuelli implements FabricClientGameTest {
 			String variante = candidato ? confronto.candidato : confronto.riferimento;
 			RisultatoConMira misurato = contesto.computeOnClient(mc -> new RisultatoConMira(esito, variante,
 					round.rotazioniYaw.size(), percentile95(round.rotazioniYaw), percentile95(round.rotazioniPitch),
-					percentile95(round.variazioniYaw), percentile95(round.variazioniPitch), round.primoMirino));
+					percentile95(round.variazioniYaw), percentile95(round.variazioniPitch), round.primoMirino, ClicDuello.misure(), seme));
 			System.out.println("ARENA_ROUND " + misurato.csv());
 			return misurato;
 		} finally {
@@ -328,7 +399,8 @@ public final class ArenaDuelli implements FabricClientGameTest {
 		var righe = new ArrayList<String>();
 		righe.add("coppia,variante,avversario,esito,tick,danno_inflitto,danno_ricevuto,contatti_client,tick_mirino,"
 				+ "campioni_rotazione,p95_yaw_gradi_tick,p95_pitch_gradi_tick,p95_variazione_yaw,p95_variazione_pitch,"
-				+ "tick_primo_colpo_dato,tick_primo_colpo_preso,tick_distanza_sotto_1_4,tick_client_primo_mirino");
+				+ "tick_primo_colpo_dato,tick_primo_colpo_preso,tick_distanza_sotto_1_4,tick_client_primo_mirino,"
+				+ "clic_sync_intenzioni,clic_sync_inviati,clic_sync_fuori_mirino,seme_bot");
 		risultati.forEach(r -> righe.add(r.csv()));
 		try {
 			Files.write(destinazione, righe);
@@ -346,12 +418,14 @@ public final class ArenaDuelli implements FabricClientGameTest {
 	}
 
 	private record RisultatoConMira(Risultato esito, String variante, int campioni, float p95Yaw, float p95Pitch,
-	                                float p95VariazioneYaw, float p95VariazionePitch, int primoMirino) {
+	                                float p95VariazioneYaw, float p95VariazionePitch, int primoMirino,
+	                                ClicDuello.Misure clic, long seme) {
 		String csv() {
 			return esito.csv(variante) + "," + campioni + "," + misura(p95Yaw) + "," + misura(p95Pitch)
 					+ "," + misura(p95VariazioneYaw) + "," + misura(p95VariazionePitch)
 					+ "," + tickColpo(esito.primoColpoDato()) + "," + tickColpo(esito.primoColpoPreso()) + ","
-					+ esito.tickTroppoVicino() + "," + tickColpo(primoMirino);
+					+ esito.tickTroppoVicino() + "," + tickColpo(primoMirino) + ","
+					+ clic.intenti() + "," + clic.clicEmessi() + "," + clic.mirinoPerso() + "," + seme;
 		}
 
 		private static String misura(float valore) {
@@ -376,7 +450,8 @@ public final class ArenaDuelli implements FabricClientGameTest {
 		TEMPISMO("arena-duelli-classico.csv", "attuale", "tempismo"),
 		MIRA("arena-confronto-mira.csv", "mira_originale", "mira_stabile"),
 		DISTANZA("arena-confronto-distanza.csv", "movimento_originale", "spazio_duello"),
-		APERTURA("arena-confronto-apertura.csv", "mira_originale", "mira_apertura");
+		APERTURA("arena-confronto-apertura.csv", "mira_originale", "mira_apertura"),
+		CLIC("arena-confronto-clic.csv", "clic_originale", "clic_sincronizzato");
 
 		final String file, riferimento, candidato;
 

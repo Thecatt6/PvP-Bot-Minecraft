@@ -23,6 +23,8 @@ public final class DiarioBot {
 
 	private static BufferedWriter file;
 	private static long tick;
+	private record Riga(StringBuilder testo, int posizioneClic) {}
+	private static Riga inAttesa;
 
 	public static void apri() {
 		chiudi();
@@ -45,17 +47,33 @@ public final class DiarioBot {
 
 	public static void chiudi() {
 		if (file == null) return;
-		try {
-			file.close();
+		try (BufferedWriter uscita = file) {
+			scriviInAttesa(uscita);
 		} catch (IOException ignored) {
 		}
 		file = null;
+	}
+
+	static void segnaClicInAttesa() {
+		if (inAttesa != null) inAttesa.testo().setCharAt(inAttesa.posizioneClic(), '1');
+	}
+
+	private static void scriviInAttesa(BufferedWriter uscita) throws IOException {
+		Riga riga = inAttesa;
+		inAttesa = null;
+		if (riga != null) uscita.write(riga.testo().toString());
 	}
 
 	/** Una riga per tick. */
 	public static void scrivi(LocalPlayer p, float[] oss, float[] uscita, float[] azione, int confermaMangia,
 			int mangiaTick, String fonteMira) {
 		if (file == null) return;
+		try {
+			scriviInAttesa(file);
+		} catch (IOException e) {
+			chiudi();
+			return;
+		}
 		tick++;
 		int idx = java.util.Arrays.asList(Osservazione.NOMI).indexOf("giocatore0_presente");
 		boolean avv = oss[idx] > 0.5f;
@@ -87,8 +105,9 @@ public final class DiarioBot {
 				.append(mangiaTick).append(',')
 				.append(p.isUsingItem() ? 1 : 0).append(',')
 				.append(p.isUsingItem() ? p.getTicksUsingItem() : 0).append(',')
-				.append((int) azione[Osservazione.TIENI_DESTRO]).append(',')
-				.append((int) azione[Osservazione.CLIC_SINISTRO]).append(',')
+				.append((int) azione[Osservazione.TIENI_DESTRO]).append(',');
+		int posizioneClic = sb.length();
+		sb.append((int) azione[Osservazione.CLIC_SINISTRO]).append(',')
 				.append(f(p.getXRot())).append(',')
 				.append(fonteMira).append(',')
 				.append(p.isUsingItem() && p.getUseItem().getItem() instanceof net.minecraft.world.item.BowItem ? 1 : 0);
@@ -108,11 +127,7 @@ public final class DiarioBot {
 		sb.append(',').append((int) azione[Osservazione.CLIC_DESTRO])
 				.append(',').append(ic >= 0 && oss[ic] > 0.5f ? 1 : 0);
 		sb.append('\n');
-		try {
-			file.write(sb.toString());
-		} catch (IOException e) {
-			chiudi();
-		}
+		inAttesa = new Riga(sb, posizioneClic);
 	}
 
 	private static float sig(float x) {

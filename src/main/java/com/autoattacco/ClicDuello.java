@@ -30,7 +30,13 @@ final class ClicDuello {
 				|| !p.isAlive() || p.isSpectator() || p.isUsingItem() || p.isHandsBusy()
 				|| p.getInventory().getSelectedSlot() != intento.slot()
 				|| mc.gui.screen() != null || !CombattimentoClassico.mondoPrivato(mc)
-				|| !Impostazioni.soloRegole() || !Impostazioni.combattimento18()) return -1;
+				|| !Impostazioni.soloRegole() || !Impostazioni.combattimento18()
+				|| AutoAttaccoClient.cambioControlloInAttesa()
+				|| AutoAttaccoClient.clicPremuto(mc.options.keyAttack)) return -1;
+		// Vanilla legge i tasti numerici prima di keyAttack e potrebbe cambiare l'arma.
+		for (KeyMapping tastoSlot : mc.options.keyHotbarSlots) {
+			if (AutoAttaccoClient.clicPremuto(tastoSlot)) return -1;
+		}
 		if (!(mc.hitResult instanceof EntityHitResult hit) || hit.getEntity() != intento.bersaglio()
 				|| !Bersagli.giocatoreValido(mc, intento.bersaglio())) {
 			mirinoPerso++;

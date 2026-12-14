@@ -25,6 +25,8 @@ public final class RegistroCorrezioni {
 	public static final int CONTESTO = 60;
 
 	private static final ArrayDeque<String> contesto = new ArrayDeque<>();
+	private record RigaContesto(float[] oss, float[] azione, float[] extra) {}
+	private static RigaContesto inAttesa;
 	private static BufferedWriter file;
 	private static Path percorso;
 	private static int tickCorretti;
@@ -35,18 +37,34 @@ public final class RegistroCorrezioni {
 	public static void azzeraTotali() {
 		correzioniFatte = tickTotali = 0;
 		contesto.clear();
+		inAttesa = null;
 	}
 
 	/** Un tick in cui ha giocato il bot: lo tiene da parte come contesto per la prossima correzione. */
 	public static void contesto(float[] oss, float[] azione, float[] extra) {
 		if (file != null) return;
-		contesto.addLast(riga(oss, azione, extra, false));
+		accodaRigaContesto();
+		inAttesa = new RigaContesto(oss.clone(), azione.clone(), extra.clone());
+	}
+
+	static void segnaClicContesto(int slot) {
+		if (inAttesa == null) return;
+		inAttesa.azione()[Osservazione.CLIC_SINISTRO] = 1;
+		inAttesa.azione()[Osservazione.SLOT_CLIC_INIZIO + slot] = 1;
+		inAttesa.extra()[0] = 1;
+	}
+
+	private static void accodaRigaContesto() {
+		if (inAttesa == null) return;
+		contesto.addLast(riga(inAttesa.oss(), inAttesa.azione(), inAttesa.extra(), false));
+		inAttesa = null;
 		while (contesto.size() > CONTESTO) contesto.removeFirst();
 	}
 
 	/** Prendi il controllo: apre il file e ci scrive il contesto. */
 	public static void inizia() {
 		fine();
+		accodaRigaContesto();
 		try {
 			Path cartella = Registratore.cartellaBase().resolve("correzioni");
 			Files.createDirectories(cartella);
