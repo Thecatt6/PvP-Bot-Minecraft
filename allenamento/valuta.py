@@ -402,8 +402,9 @@ def main():
         return st
     tue = [mano(s.Y[:, ui["gira_orizzontale"]] * R, f) for s, f in zip(sims, fuori)]
 
-    t_dev = m.get("temperatura_dev", 1.0)
-    t_pesi = m.get("temperatura_pesi", 1.0)
+    # Valori predefiniti di ReteNeurale per i modelli senza calibrazione della mira.
+    t_dev = m.get("temperatura_dev", 0.3)
+    t_pesi = m.get("temperatura_pesi", 0.6)
     b_fermo = m.get("spostamento_fermo", 0.0)
     if args.calibra:
         print(f"Cerco la mano più simile a te su {len(sims)} partite (media fra le partite)...")
