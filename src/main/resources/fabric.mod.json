@@ -1,0 +1,21 @@
+{
+	"schemaVersion": 1,
+	"id": "autoattacco",
+	"version": "${version}",
+	"name": "Auto Attacco",
+	"description": "Auto attacco (K), registrazione di come giochi (J) e bot con rete neurale che gioca come te (B).",
+	"authors": ["razzo715"],
+	"license": "MIT",
+	"icon": "assets/autoattacco/icon.png",
+	"environment": "client",
+	"entrypoints": {
+		"client": ["com.autoattacco.AutoAttaccoClient"]
+	},
+	"mixins": ["autoattacco.mixins.json"],
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": ">=26.1",
+		"java": ">=25",
+		"fabric-api": "*"
+	}
+}

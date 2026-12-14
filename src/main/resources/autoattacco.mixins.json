@@ -1,0 +1,14 @@
+{
+	"required": true,
+	"package": "com.autoattacco.mixin",
+	"compatibilityLevel": "JAVA_25",
+	"client": [
+		"GuiMixin",
+		"KeyMappingAccessor",
+		"MinecraftMixin",
+		"MouseHandlerMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}

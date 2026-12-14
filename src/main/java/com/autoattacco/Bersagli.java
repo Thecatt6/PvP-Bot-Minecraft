@@ -1,0 +1,153 @@
+package com.autoattacco;
+
+import java.util.Comparator;
+import java.util.List;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.OwnableEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.Vec3;
+
+/**
+ * Chi si può colpire e chi no.
+ *
+ * I giocatori sono bersagli SOLO in singleplayer, in LAN o su un server con indirizzo locale
+ * (localhost, 127.x, 192.168.x, 10.x, 172.16-31.x): niente PvP del bot contro persone vere
+ * su server pubblici. Sugli altri server il bot attacca solo i mob.
+ */
+public final class Bersagli {
+	private Bersagli() {
+	}
+
+	/** Raggio entro cui scegliere il bersaglio che stai mirando. */
+	public static final double RAGGIO_MIRA = 6.0;
+
+	/** true se siamo in un mondo dove il PvP del bot è permesso (solo locale). */
+	public static boolean pvpConsentito(Minecraft mc) {
+		if (mc.hasSingleplayerServer()) return true; // singleplayer o LAN aperta da te
+		ServerData server = mc.getCurrentServer();
+		return server != null && indirizzoLocale(server.ip);
+	}
+
+	static boolean indirizzoLocale(String indirizzo) {
+		if (indirizzo == null) return false;
+		String host = indirizzo.trim().toLowerCase();
+		if (host.startsWith("[")) { // [::1]:25565
+			int fine = host.indexOf(']');
+			host = fine > 0 ? host.substring(1, fine) : host;
+		} else if (host.indexOf(':') == host.lastIndexOf(':') && host.contains(":")) {
+			host = host.substring(0, host.indexOf(':')); // togli la porta
+		}
+		if (host.equals("localhost") || host.equals("::1")) return true;
+		String[] p = host.split("\\.");
+		if (p.length != 4) return false;
+		int[] n = new int[4];
+		try {
+			for (int i = 0; i < 4; i++) {
+				n[i] = Integer.parseInt(p[i]);
+				if (n[i] < 0 || n[i] > 255) return false;
+			}
+		} catch (NumberFormatException e) {
+			return false; // è un nome di dominio: non locale
+		}
+		return n[0] == 127 || n[0] == 10 || (n[0] == 192 && n[1] == 168) || (n[0] == 172 && n[1] >= 16 && n[1] <= 31);
+	}
+
+	/** Un mob che si può attaccare (niente animali tuoi, villager, mob con nome). */
+	public static boolean mobValido(Mob mob) {
+		return AutoAttaccoClient.isBersaglioValido(mob);
+	}
+
+	/** Un giocatore che il bot può attaccare: solo su server locali, mai te stesso e mai i compagni di squadra. */
+	public static boolean giocatoreValido(Minecraft mc, Player altro) {
+		return pvpConsentito(mc) && altro != mc.player && altro.isAlive() && !altro.isSpectator()
+				&& !altro.isCreative() && !mc.player.isAlliedTo(altro);
+	}
+
+	/** Qualsiasi entità che il bot può colpire. */
+	public static boolean valido(Minecraft mc, Entity e) {
+		if (e instanceof Mob m) return mobValido(m);
+		if (e instanceof Player pl) return giocatoreValido(mc, pl);
+		return false;
+	}
+
+	/** I mob più vicini (al massimo n), esclusi i tuoi animali. */
+	public static List<Mob> mobVicini(Minecraft mc, double raggio, int n) {
+		LocalPlayer p = mc.player;
+		List<Mob> mob = mc.level.getEntitiesOfClass(Mob.class, p.getBoundingBox().inflate(raggio),
+				m -> m.isAlive() && !(m instanceof OwnableEntity own && own.getOwnerReference() != null));
+		mob.sort(Comparator.comparingDouble(m -> m.distanceToSqr(p)));
+		return mob.size() > n ? mob.subList(0, n) : mob;
+	}
+
+	/** Gli altri giocatori più vicini (al massimo n). Registrati sempre, anche sui server pubblici. */
+	public static List<Player> giocatoriVicini(Minecraft mc, double raggio, int n) {
+		LocalPlayer p = mc.player;
+		List<Player> g = mc.level.getEntitiesOfClass(Player.class, p.getBoundingBox().inflate(raggio),
+				o -> o != p && o.isAlive() && !o.isSpectator());
+		g.sort(Comparator.comparingDouble(o -> o.distanceToSqr(p)));
+		return g.size() > n ? g.subList(0, n) : g;
+	}
+
+	/**
+	 * Il bersaglio che stai mirando: fra mob e giocatori entro {@link #RAGGIO_MIRA}, quello
+	 * più vicino al centro del mirino (non il più vicino a te, né l'ultimo colpito).
+	 *
+	 * @param soloValidi true per il bot (solo bersagli permessi), false per la registrazione
+	 */
+	public static Entity bersaglioMirato(Minecraft mc, boolean soloValidi) {
+		return piuVicinoAlMirino(mc, soloValidi, RAGGIO_MIRA);
+	}
+
+	/** Raggio per i bersagli dell'arco. */
+	public static final double RAGGIO_ARCO = 64.0;
+
+	/** Il bersaglio per l'arco: come sopra, ma fino a {@link #RAGGIO_ARCO} blocchi. */
+	public static Entity bersaglioArco(Minecraft mc, boolean soloValidi) {
+		return piuVicinoAlMirino(mc, soloValidi, RAGGIO_ARCO);
+	}
+
+	private static Entity piuVicinoAlMirino(Minecraft mc, boolean soloValidi, double raggio) {
+		LocalPlayer p = mc.player;
+		Vec3 occhi = p.getEyePosition();
+		Entity migliore = null;
+		double erroreMinimo = Double.MAX_VALUE;
+		List<Entity> candidati = mc.level.getEntities(p, p.getBoundingBox().inflate(raggio),
+				e -> (e instanceof Mob || e instanceof Player) && e.isAlive() && !e.isSpectator());
+		for (Entity e : candidati) {
+			if (soloValidi && !valido(mc, e)) continue;
+			if (!soloValidi && e instanceof OwnableEntity own && own.getOwnerReference() != null) continue;
+			if (e.getBoundingBox().distanceToSqr(occhi) > raggio * raggio) continue;
+			if (!p.hasLineOfSight(e)) continue;
+			double[] err = errori(p, e.getBoundingBox().getCenter());
+			double tot = err[0] * err[0] + err[1] * err[1];
+			if (tot < erroreMinimo) {
+				erroreMinimo = tot;
+				migliore = e;
+			}
+		}
+		return migliore;
+	}
+
+	/** Errore di mira in gradi {orizzontale, verticale} verso un punto. */
+	/** Direzione assoluta {yaw, pitch} in gradi da un punto di vista a un punto. */
+	public static double[] direzione(Vec3 occhi, Vec3 punto) {
+		double dx = punto.x - occhi.x, dy = punto.y - occhi.y, dz = punto.z - occhi.z;
+		double oriz = Math.sqrt(dx * dx + dz * dz);
+		return new double[] {Mth.atan2(dz, dx) * (180.0 / Math.PI) - 90.0, -(Mth.atan2(dy, oriz) * (180.0 / Math.PI))};
+	}
+
+	public static double[] errori(LocalPlayer p, Vec3 punto) {
+		Vec3 occhi = p.getEyePosition();
+		double dx = punto.x - occhi.x, dy = punto.y - occhi.y, dz = punto.z - occhi.z;
+		double oriz = Math.sqrt(dx * dx + dz * dz);
+		float yaw = (float) (Mth.atan2(dz, dx) * (180.0 / Math.PI)) - 90.0f;
+		float pitch = (float) (-(Mth.atan2(dy, oriz) * (180.0 / Math.PI)));
+		return new double[] {Mth.wrapDegrees(yaw - p.getYRot()), pitch - p.getXRot()};
+	}
+}

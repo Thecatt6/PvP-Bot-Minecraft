@@ -1,0 +1,8 @@
+{
+	"key.category.autoattacco.main": "Auto Attack",
+	"key.autoattacco.toggle": "Toggle auto attack",
+	"key.autoattacco.registra": "Start/stop recording",
+	"key.autoattacco.prendo_io": "Correct the bot (click to take over, click again to give back)",
+	"key.autoattacco.bot": "Toggle bot (neural network)",
+	"key.autoattacco.menu": "Bot menu"
+}

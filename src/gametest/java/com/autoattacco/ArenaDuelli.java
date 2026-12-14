@@ -1,0 +1,535 @@
+package com.autoattacco;
+
+import com.mojang.authlib.GameProfile;
+import io.netty.channel.embedded.EmbeddedChannel;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.Locale;
+import java.util.Properties;
+import java.util.UUID;
+import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
+import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
+import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.commands.arguments.EntityAnchorArgument;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.Connection;
+import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.MoverType;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.gamerules.GameRules;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.EntityHitResult;
+
+/** Duelli con spada e ricarica classica nel mondo locale del test Fabric. */
+public final class ArenaDuelli implements FabricClientGameTest {
+	private static final int TICK_LIMITE = 280;
+	private static final int ALTEZZA = 120;
+	private static final double CENTRO = 8.5;
+	private static final double VITA_INIZIALE = 20;
+
+	private volatile Round round;
+
+	@Override
+	public void runTest(ClientGameTestContext contesto) {
+		MiraRavvicinataTest.verifica();
+		MiraStabileTest.verifica();
+		DistanzaDuelloTest.verifica();
+		MiraAperturaTest.verifica();
+		String nomeConfronto = System.getProperty("autoattacco.arena.confronto", "");
+		boolean confrontoMira = Boolean.getBoolean("autoattacco.arena.confrontoMira");
+		boolean confrontoDistanza = Boolean.getBoolean("autoattacco.arena.confrontoDistanza");
+		if ((confrontoMira && confrontoDistanza) || (!nomeConfronto.isBlank() && (confrontoMira || confrontoDistanza))) {
+			throw new IllegalArgumentException("Specifica un singolo confronto per prova.");
+		}
+		Confronto confronto = nomeConfronto.isBlank()
+				? confrontoMira ? Confronto.MIRA : confrontoDistanza ? Confronto.DISTANZA : Confronto.TEMPISMO
+				: Confronto.valueOf(nomeConfronto.toUpperCase(Locale.ROOT));
+		int coppie = Integer.getInteger("autoattacco.arena.coppie", 6);
+		if (coppie < 1) throw new IllegalArgumentException("Serve almeno una coppia di duelli.");
+		if (contesto.computeOnClient(CombattimentoClassico::mondoPrivato)) {
+			throw new IllegalStateException("Il menu iniziale è stato classificato come mondo privato.");
+		}
+		ServerTickEvents.END_SERVER_TICK.register(server -> {
+			if (round != null) round.tick();
+		});
+		ServerLivingEntityEvents.ALLOW_DEATH.register((morto, causa, danno) -> {
+			Round corrente = round;
+			if (corrente == null || !corrente.iniziato
+					|| (morto != corrente.bot && morto != corrente.avversario)) return true;
+			if (corrente.risultato == null) {
+				if (morto == corrente.bot) corrente.concludi("sconfitta", corrente.avversario.getHealth(), 0);
+				else corrente.concludi("vittoria", 0, corrente.bot.getHealth());
+			}
+			// Il colpo letale vale il duello. Conserva lo stesso client per il turno seguente.
+			morto.setHealth(1);
+			return false;
+		});
+		ServerLivingEntityEvents.AFTER_DAMAGE.register((bersaglio, fonte, dannoBase, danno, bloccato) -> {
+			Round corrente = round;
+			if (corrente == null || !corrente.iniziato || corrente.risultato != null || bloccato || danno <= 0) return;
+			if (bersaglio == corrente.avversario && fonte.getDirectEntity() == corrente.bot && corrente.primoColpoDato < 0) {
+				corrente.primoColpoDato = corrente.tick;
+			} else if (bersaglio == corrente.bot && fonte.getDirectEntity() == corrente.avversario && corrente.primoColpoPreso < 0) {
+				corrente.primoColpoPreso = corrente.tick;
+			}
+		});
+		ClientTickEvents.END_CLIENT_TICK.register(mc -> {
+			Round corrente = round;
+			if (corrente == null || !corrente.iniziato || corrente.risultato != null) return;
+			corrente.tickClient++;
+			if (mc.gui.screen() == null) corrente.senzaMenu++;
+			corrente.rilevaRotazione(mc);
+			if (mc.hitResult instanceof EntityHitResult hit
+					&& hit.getEntity().getUUID().equals(corrente.avversario.getUUID())) {
+				corrente.mirino++;
+				if (corrente.primoMirino < 0) corrente.primoMirino = corrente.tickClient;
+			}
+		});
+		AttackEntityCallback.EVENT.register((giocatore, livello, mano, bersaglio, hit) -> {
+			Round corrente = round;
+			if (livello.isClientSide() && corrente != null && corrente.iniziato && corrente.risultato == null
+					&& bersaglio.getUUID().equals(corrente.avversario.getUUID())) corrente.attacchiClient++;
+			return InteractionResult.PASS;
+		});
+		contesto.runOnClient(mc -> preparaModelli());
+		var risultati = new ArrayList<RisultatoConMira>();
+
+		try (var mondo = contesto.worldBuilder().adjustSettings(s -> s.setSeed("60112026")).create()) {
+			mondo.getConnection().waitForChunksRender();
+			TestServerContext server = mondo.getServer();
+			UUID giocatore = contesto.computeOnClient(mc -> mc.player.getUUID());
+			server.runOnServer(s -> preparaArena(s, giocatore));
+			verificaProfiloLocale(contesto, server, giocatore);
+			verificaArena(contesto, server, giocatore);
+			for (int i = 0; i < coppie; i++) {
+				int coppia = i + 1;
+				boolean candidatoPrima = i % 2 != 0;
+				risultati.add(gioca(contesto, server, giocatore, coppia, candidatoPrima, confronto));
+				risultati.add(gioca(contesto, server, giocatore, coppia, !candidatoPrima, confronto));
+			}
+		} finally {
+			contesto.runOnClient(mc -> {
+				if (BotNeurale.attivo()) BotNeurale.ferma(mc);
+				RegoleOttimali.terminaProvaClassico();
+				BotNeurale.provaMiraStabile(null);
+			});
+		}
+		salva(risultati, confronto);
+	}
+
+	private static void preparaModelli() {
+		Path origine = Path.of(System.getProperty("autoattacco.arena.modelli"));
+		Path destinazione = BotNeurale.fileModello().getParent();
+		try {
+			Files.createDirectories(destinazione);
+			for (String nome : new String[] {"modello.json", "mira.json"}) {
+				Files.copy(origine.resolve(nome), destinazione.resolve(nome), StandardCopyOption.REPLACE_EXISTING);
+			}
+			Properties regole = new Properties();
+			try (var in = Files.newBufferedReader(origine.resolve("regole_ottimali.properties"))) {
+				regole.load(in);
+			}
+			regole.setProperty("usa_hit_select", "true");
+			try (var out = Files.newBufferedWriter(destinazione.resolve("regole_ottimali.properties"))) {
+				regole.store(out, "Stesse regole per entrambe le versioni");
+			}
+			Properties impostazioni = new Properties();
+			impostazioni.setProperty("combattimento18", "true");
+			impostazioni.setProperty("modalita", "SOLO_REGOLE");
+			try (var out = Files.newBufferedWriter(destinazione.resolve("impostazioni.properties"))) {
+				impostazioni.store(out, "Impostazioni dell'arena locale");
+			}
+			ConfigRegole.carica();
+		} catch (IOException e) {
+			throw new UncheckedIOException("Impossibile preparare i modelli e le regole dell'arena.", e);
+		}
+		if (!Impostazioni.combattimento18() || !Impostazioni.soloRegole()) {
+			throw new IllegalStateException("L'arena richiede il combattimento 1.8 in modalità Solo regole.");
+		}
+	}
+
+	private static void preparaArena(MinecraftServer server, UUID giocatore) {
+		ServerLevel livello = server.overworld();
+		var regole = livello.getGameRules();
+		regole.set(GameRules.PVP, true, server);
+		regole.set(GameRules.SPAWN_MOBS, false, server);
+		regole.set(GameRules.NATURAL_HEALTH_REGENERATION, false, server);
+		regole.set(GameRules.IMMEDIATE_RESPAWN, true, server);
+		regole.set(GameRules.KEEP_INVENTORY, true, server);
+		ServerPlayer bot = server.getPlayerList().getPlayer(giocatore);
+		bot.teleportTo(CENTRO, ALTEZZA, CENTRO - 1.5);
+		for (int x = -4; x <= 20; x++) {
+			for (int z = -4; z <= 20; z++) {
+				livello.setBlockAndUpdate(new BlockPos(x, ALTEZZA - 1, z), Blocks.SMOOTH_STONE.defaultBlockState());
+				if (x != -4 && x != 20 && z != -4 && z != 20) continue;
+				for (int y = ALTEZZA; y < ALTEZZA + 4; y++) {
+					livello.setBlockAndUpdate(new BlockPos(x, y, z), Blocks.SMOOTH_STONE.defaultBlockState());
+				}
+			}
+		}
+	}
+
+	private static void verificaProfiloLocale(ClientGameTestContext contesto, TestServerContext server, UUID giocatore) {
+		double velocitaBase = server.computeOnServer(s -> s.getPlayerList().getPlayer(giocatore)
+				.getAttributeValue(Attributes.ATTACK_SPEED));
+		try {
+			contesto.runOnClient(mc -> avviaBot(mc, true, 20261211L));
+			attendiVelocitaClassica(server, giocatore, velocitaBase);
+			contesto.runOnClient(mc -> Impostazioni.cambiaCombattimento());
+			attendiVelocitaBase(server, giocatore, velocitaBase);
+			contesto.runOnClient(mc -> Impostazioni.cambiaCombattimento());
+			attendiVelocitaClassica(server, giocatore, velocitaBase);
+		} finally {
+			contesto.runOnClient(mc -> {
+				if (!Impostazioni.combattimento18()) Impostazioni.cambiaCombattimento();
+				BotNeurale.ferma(mc);
+			});
+		}
+		attendiVelocitaBase(server, giocatore, velocitaBase);
+		System.out.println("ARENA_PROFILE attivazione, cambio modalità e ripristino verificati");
+	}
+
+	private static void attendiVelocitaClassica(TestServerContext server, UUID giocatore, double velocitaBase) {
+		server.waitFor(s -> s.getPlayerList().getPlayer(giocatore)
+				.getAttributeValue(Attributes.ATTACK_SPEED) > velocitaBase + 50, 80);
+	}
+
+	private static void attendiVelocitaBase(TestServerContext server, UUID giocatore, double velocitaBase) {
+		server.waitFor(s -> Math.abs(s.getPlayerList().getPlayer(giocatore)
+				.getAttributeValue(Attributes.ATTACK_SPEED) - velocitaBase) < 0.001, 80);
+	}
+
+	private void verificaArena(ClientGameTestContext contesto, TestServerContext server, UUID giocatore) {
+		UUID rivale = server.computeOnServer(s -> {
+			round = new Round(s, giocatore, 1);
+			Round.prepara(round.bot, round.avversario.getZ() - 2.25, 0);
+			return round.avversario.getUUID();
+		});
+		try {
+			contesto.waitFor(mc -> pronto(mc, rivale) && mc.hitResult instanceof EntityHitResult hit
+					&& hit.getEntity().getUUID().equals(rivale), 160);
+			contesto.waitTicks(22);
+			verificaAssenzaRicarica(server);
+			contesto.runOnClient(mc -> KeyMapping.click(KeyMappingHelper.getBoundKeyOf(mc.options.keyAttack)));
+			contesto.waitTicks(10);
+			float vita = server.computeOnServer(s -> round.avversario.getHealth());
+			if (Math.abs(VITA_INIZIALE - vita - 6) > 0.1) {
+				throw new IllegalStateException("L'attacco classico di controllo non ha inflitto il danno pieno.");
+			}
+			System.out.printf(Locale.ROOT, "ARENA_CONTROL danno=%.2f%n", VITA_INIZIALE - vita);
+		} finally {
+			togliRivale(server);
+		}
+	}
+
+	private void verificaAssenzaRicarica(TestServerContext server) {
+		int tickPartenza = server.computeOnServer(s -> {
+			round.bot.resetAttackStrengthTicker();
+			round.avversario.resetAttackStrengthTicker();
+			return round.bot.tickCount;
+		});
+		server.waitFor(s -> round.bot.tickCount > tickPartenza, 5);
+		server.runOnServer(s -> {
+			float ricaricaBot = round.bot.getAttackStrengthScale(0);
+			float ricaricaRivale = round.avversario.getAttackStrengthScale(0);
+			if (ricaricaBot < 0.99f || ricaricaRivale < 0.99f) {
+				throw new IllegalStateException("La ricarica dell'arma resta attiva in arena classica.");
+			}
+			System.out.printf(Locale.ROOT, "ARENA_CLASSICO ricarica_bot=%.2f ricarica_avversario=%.2f%n",
+					ricaricaBot, ricaricaRivale);
+		});
+	}
+
+	private RisultatoConMira gioca(ClientGameTestContext contesto, TestServerContext server, UUID giocatore,
+	                        int coppia, boolean candidato, Confronto confronto) {
+		contesto.waitFor(mc -> mc.player != null && mc.player.isAlive(), 100);
+		UUID rivale = server.computeOnServer(s -> {
+			round = new Round(s, giocatore, coppia);
+			return round.avversario.getUUID();
+		});
+		try {
+			contesto.waitFor(mc -> pronto(mc, rivale), 160);
+			server.waitFor(s -> round.bot.connection.hasClientLoaded(), 100);
+			contesto.waitTicks(22);
+			contesto.runOnClient(mc -> {
+				BotNeurale.provaMiraStabile(confronto == Confronto.MIRA ? candidato : null);
+				RegoleOttimali.provaDistanzaDuello(confronto == Confronto.DISTANZA ? candidato : null);
+				RegoleOttimali.provaMiraApertura(confronto == Confronto.APERTURA ? candidato : null);
+				avviaBot(mc, confronto != Confronto.TEMPISMO || candidato, 20261211L + coppia);
+			});
+			server.runOnServer(s -> round.iniziato = true);
+			contesto.waitFor(mc -> round.risultato != null, TICK_LIMITE * 3);
+			Risultato esito = server.computeOnServer(s -> {
+				System.out.printf(Locale.ROOT,
+						"ARENA_DIAG coppia=%d candidato=%s tickClient=%d senzaMenu=%d mirino=%d attacchiClient=%d distanzaFinale=%.2f%n",
+						coppia, candidato, round.tickClient, round.senzaMenu, round.mirino, round.attacchiClient,
+						round.bot.distanceTo(round.avversario));
+				return round.risultato;
+			});
+			String variante = candidato ? confronto.candidato : confronto.riferimento;
+			RisultatoConMira misurato = contesto.computeOnClient(mc -> new RisultatoConMira(esito, variante,
+					round.rotazioniYaw.size(), percentile95(round.rotazioniYaw), percentile95(round.rotazioniPitch),
+					percentile95(round.variazioniYaw), percentile95(round.variazioniPitch), round.primoMirino));
+			System.out.println("ARENA_ROUND " + misurato.csv());
+			return misurato;
+		} finally {
+			contesto.runOnClient(BotNeurale::ferma);
+			togliRivale(server);
+		}
+	}
+
+	private void togliRivale(TestServerContext server) {
+		server.runOnServer(s -> {
+			round.chiudi(s);
+			round = null;
+		});
+	}
+
+	private static boolean pronto(Minecraft mc, UUID rivale) {
+		if (mc.level == null || mc.player == null || mc.gui.screen() != null
+				|| !mc.player.isAlive() || !mc.player.onGround()
+				|| !mc.player.getMainHandItem().is(Items.IRON_SWORD)) return false;
+		var avversario = mc.level.getPlayerByUUID(rivale);
+		double y = mc.player.getY();
+		return avversario != null && y >= ALTEZZA && y <= ALTEZZA + 0.1
+				&& mc.player.distanceTo(avversario) < 6 && Bersagli.giocatoreValido(mc, avversario);
+	}
+
+	private static void avviaBot(Minecraft mc, boolean candidato, long seed) {
+		RegoleOttimali.provaClassico(candidato, seed);
+		String stato = BotNeurale.avvia(mc);
+		if (!BotNeurale.attivo()) throw new IllegalStateException(stato);
+	}
+
+	private static void salva(ArrayList<RisultatoConMira> risultati, Confronto confronto) {
+		Path destinazione = Path.of(confronto.file);
+		var righe = new ArrayList<String>();
+		righe.add("coppia,variante,avversario,esito,tick,danno_inflitto,danno_ricevuto,contatti_client,tick_mirino,"
+				+ "campioni_rotazione,p95_yaw_gradi_tick,p95_pitch_gradi_tick,p95_variazione_yaw,p95_variazione_pitch,"
+				+ "tick_primo_colpo_dato,tick_primo_colpo_preso,tick_distanza_sotto_1_4,tick_client_primo_mirino");
+		risultati.forEach(r -> righe.add(r.csv()));
+		try {
+			Files.write(destinazione, righe);
+			System.out.println("ARENA_REPORT " + destinazione.toAbsolutePath());
+		} catch (IOException e) {
+			throw new UncheckedIOException("Impossibile scrivere il risultato dei duelli.", e);
+		}
+	}
+
+	private static float percentile95(ArrayList<Float> campioni) {
+		if (campioni.isEmpty()) return Float.NaN;
+		campioni.sort(null);
+		int indice = (int) Math.ceil(campioni.size() * 0.95) - 1;
+		return campioni.get(indice);
+	}
+
+	private record RisultatoConMira(Risultato esito, String variante, int campioni, float p95Yaw, float p95Pitch,
+	                                float p95VariazioneYaw, float p95VariazionePitch, int primoMirino) {
+		String csv() {
+			return esito.csv(variante) + "," + campioni + "," + misura(p95Yaw) + "," + misura(p95Pitch)
+					+ "," + misura(p95VariazioneYaw) + "," + misura(p95VariazionePitch)
+					+ "," + tickColpo(esito.primoColpoDato()) + "," + tickColpo(esito.primoColpoPreso()) + ","
+					+ esito.tickTroppoVicino() + "," + tickColpo(primoMirino);
+		}
+
+		private static String misura(float valore) {
+			return Float.isFinite(valore) ? String.format(Locale.ROOT, "%.2f", valore) : "";
+		}
+
+		private static String tickColpo(int valore) {
+			return valore < 0 ? "" : Integer.toString(valore);
+		}
+	}
+
+	private record Risultato(int coppia, Stile stile, String esito, int tick,
+	                         double dannoInflitto, double dannoRicevuto, int contattiClient, int tickMirino,
+	                         int primoColpoDato, int primoColpoPreso, int tickTroppoVicino) {
+		String csv(String variante) {
+			return String.format(Locale.ROOT, "%d,%s,%s,%s,%d,%.2f,%.2f,%d,%d", coppia,
+					variante, stile, esito, tick, dannoInflitto, dannoRicevuto, contattiClient, tickMirino);
+		}
+	}
+
+	private enum Confronto {
+		TEMPISMO("arena-duelli-classico.csv", "attuale", "tempismo"),
+		MIRA("arena-confronto-mira.csv", "mira_originale", "mira_stabile"),
+		DISTANZA("arena-confronto-distanza.csv", "movimento_originale", "spazio_duello"),
+		APERTURA("arena-confronto-apertura.csv", "mira_originale", "mira_apertura");
+
+		final String file, riferimento, candidato;
+
+		Confronto(String file, String riferimento, String candidato) {
+			this.file = file;
+			this.riferimento = riferimento;
+			this.candidato = candidato;
+		}
+	}
+
+	private enum Stile {
+		PRESSIONE(0.17, 0.02, 3),
+		LATERALE(0.15, 0.09, 5),
+		PRUDENTE(0.13, 0.07, 8);
+
+		final double passo;
+		final double strafe;
+		final int intervallo;
+
+		Stile(double passo, double strafe, int intervallo) {
+			this.passo = passo;
+			this.strafe = strafe;
+			this.intervallo = intervallo;
+		}
+	}
+
+	private static final class Round {
+		private final ServerPlayer bot;
+		private final ServerPlayer avversario;
+		private final EmbeddedChannel canale;
+		private final int coppia;
+		private final Stile stile;
+		private int tick;
+		private int ultimoAttacco = -100;
+		private int primoColpoDato = -1, primoColpoPreso = -1, tickTroppoVicino;
+		private volatile boolean iniziato;
+		private volatile int tickClient, senzaMenu, mirino, attacchiClient;
+		private volatile Risultato risultato;
+		// Usati solo sul thread del client, anche quando si produce la riga CSV.
+		private final ArrayList<Float> rotazioniYaw = new ArrayList<>();
+		private final ArrayList<Float> rotazioniPitch = new ArrayList<>();
+		private final ArrayList<Float> variazioniYaw = new ArrayList<>(), variazioniPitch = new ArrayList<>();
+		private float yawPrima = Float.NaN, pitchPrima;
+		private float giroYawPrima = Float.NaN, giroPitchPrima;
+		private int primoMirino = -1;
+
+		Round(MinecraftServer server, UUID giocatore, int coppia) {
+			this.coppia = coppia;
+			this.stile = Stile.values()[(coppia - 1) % Stile.values().length];
+			bot = server.getPlayerList().getPlayer(giocatore);
+			var profilo = new GameProfile(UUID.randomUUID(), "ArenaRivale");
+			var dati = CommonListenerCookie.createInitial(profilo, false);
+			avversario = new ServerPlayer(server, bot.level(), profilo, dati.clientInformation());
+			var connessione = new Connection(PacketFlow.SERVERBOUND);
+			canale = new EmbeddedChannel(connessione);
+			server.getPlayerList().placeNewPlayer(connessione, avversario, dati);
+			// Il server rende invulnerabile chi non ha ancora confermato il caricamento.
+			avversario.connection.handleAcceptPlayerLoad(new ServerboundPlayerLoadedPacket());
+
+			double offset = 1.7 + 0.25 * stile.ordinal();
+			prepara(bot, CENTRO - offset, 0);
+			prepara(avversario, CENTRO + offset, 180);
+		}
+
+		private void rilevaRotazione(Minecraft mc) {
+			if (mc.gui.screen() != null || mc.player == null || !mc.player.isAlive()) {
+				yawPrima = Float.NaN;
+				giroYawPrima = Float.NaN;
+				return;
+			}
+			float yaw = mc.player.getYRot(), pitch = mc.player.getXRot();
+			if (Float.isFinite(yawPrima)) {
+				float giroYaw = Mth.wrapDegrees(yaw - yawPrima), giroPitch = pitch - pitchPrima;
+				rotazioniYaw.add(Math.abs(giroYaw));
+				rotazioniPitch.add(Math.abs(giroPitch));
+				if (Float.isFinite(giroYawPrima)) {
+					variazioniYaw.add(Math.abs(giroYaw - giroYawPrima));
+					variazioniPitch.add(Math.abs(giroPitch - giroPitchPrima));
+				}
+				giroYawPrima = giroYaw;
+				giroPitchPrima = giroPitch;
+			}
+			yawPrima = yaw;
+			pitchPrima = pitch;
+		}
+
+		private static void prepara(ServerPlayer p, double z, float yaw) {
+			p.setGameMode(GameType.SURVIVAL);
+			p.removeAllEffects();
+			p.stopUsingItem();
+			p.setHealth((float) VITA_INIZIALE);
+			p.setAbsorptionAmount(0);
+			p.getFoodData().setFoodLevel(20);
+			p.getFoodData().setSaturation(5);
+			p.getInventory().clearContent();
+			for (int slot = 0; slot < 9; slot++) {
+				p.getInventory().setItem(slot, new ItemStack(Items.IRON_SWORD));
+			}
+			p.getInventory().setSelectedSlot(0);
+			p.getAttribute(Attributes.ATTACK_SPEED).setBaseValue(1024);
+			p.teleportTo(p.level(), CENTRO, ALTEZZA, z, java.util.Set.of(), yaw, 0f, false);
+			p.setDeltaMovement(Vec3.ZERO);
+			p.resetAttackStrengthTicker();
+		}
+
+		void tick() {
+			if (risultato != null) return;
+			avversario.doTick();
+			if (!iniziato) return;
+			tick++;
+			if (avversario.getBoundingBox().distanceToSqr(bot.getEyePosition()) < 1.4 * 1.4) tickTroppoVicino++;
+			if (!bot.isAlive()) {
+				concludi("sconfitta");
+				return;
+			}
+			if (!avversario.isAlive()) {
+				concludi("vittoria");
+				return;
+			}
+			if (tick >= TICK_LIMITE) {
+				concludi("pareggio");
+				return;
+			}
+
+			Vec3 versoBot = bot.position().subtract(avversario.position());
+			double distanza = versoBot.horizontalDistance();
+			Vec3 avanti = versoBot.multiply(1, 0, 1).normalize();
+			double laterale = ((tick / 26 + coppia) % 2 == 0 ? 1 : -1) * stile.strafe;
+			double passo = distanza > 2.4 ? stile.passo : 0;
+			Vec3 spostamento = avanti.scale(passo).add(-avanti.z * laterale, 0, avanti.x * laterale);
+			avversario.move(MoverType.SELF, spostamento);
+			avversario.lookAt(EntityAnchorArgument.Anchor.EYES, bot.getEyePosition());
+			if (tick - ultimoAttacco >= stile.intervallo
+					&& avversario.isWithinEntityInteractionRange(bot, 0)
+					&& avversario.hasLineOfSight(bot)) {
+				avversario.attack(bot);
+				ultimoAttacco = tick;
+			}
+		}
+
+		void concludi(String esito) {
+			concludi(esito, avversario.getHealth(), bot.getHealth());
+		}
+
+		void concludi(String esito, double vitaAvversario, double vitaBot) {
+			risultato = new Risultato(coppia, stile, esito, tick,
+					VITA_INIZIALE - vitaAvversario, VITA_INIZIALE - vitaBot, attacchiClient, mirino,
+					primoColpoDato, primoColpoPreso, tickTroppoVicino);
+		}
+
+		void chiudi(MinecraftServer server) {
+			server.getPlayerList().remove(avversario);
+			canale.finishAndReleaseAll();
+		}
+	}
+}

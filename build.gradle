@@ -1,0 +1,49 @@
+plugins {
+	id 'net.fabricmc.fabric-loom' version "${loom_version}"
+}
+
+dependencies {
+	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+}
+
+fabricApi {
+	configureTests {
+		createSourceSet = true
+		modId = 'autoattacco-arena'
+		enableGameTests = false
+		enableClientGameTests = true
+	}
+}
+
+loom {
+	runs {
+		clientGameTest {
+			vmArg "-Dautoattacco.arena.modelli=${providers.gradleProperty('modelliArena').getOrElse(file('../modelli').absolutePath)}"
+			vmArg "-Dautoattacco.arena.coppie=${providers.gradleProperty('coppieArena').getOrElse('6')}"
+			vmArg "-Dautoattacco.arena.confrontoMira=${providers.gradleProperty('confrontoMiraArena').getOrElse('false')}"
+			vmArg "-Dautoattacco.arena.confrontoDistanza=${providers.gradleProperty('confrontoDistanzaArena').getOrElse('false')}"
+			vmArg "-Dautoattacco.arena.confronto=${providers.gradleProperty('confrontoArena').getOrElse('')}"
+		}
+	}
+}
+
+processResources {
+	def version = project.version
+	inputs.property "version", version
+
+	filesMatching("fabric.mod.json") {
+		expand "version": version
+	}
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.release = 25
+	it.options.encoding = "UTF-8"
+}
+
+java {
+	sourceCompatibility = JavaVersion.VERSION_25
+	targetCompatibility = JavaVersion.VERSION_25
+}

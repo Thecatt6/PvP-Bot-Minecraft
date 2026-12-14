@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "autoattacco-arena",
+  "version": "1.0.0",
+  "name": "Arena locale Auto Attacco",
+  "environment": "client",
+  "entrypoints": {
+    "fabric-client-gametest": ["com.autoattacco.ArenaDuelli"]
+  },
+  "depends": { "autoattacco": "*" }
+}
