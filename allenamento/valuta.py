@@ -83,8 +83,18 @@ class Simulatore:
         self.correzione_lontano = float(m.get("correzione_mira_lontano", 0.0))
         self.arco = m.get("profilo_arco")
         self.i_incl = self.oi.get("inclinazione")
-        self.err_o = [self.oi[n] for n in self.ing if n.endswith("errore_oriz")]
-        self.err_v = [self.oi[n] for n in self.ing if n.endswith("errore_vert")]
+        self.errori = []
+        for n in self.ing:
+            if n.endswith("errore_oriz"):
+                prefisso = n.removesuffix("errore_oriz")
+                if prefisso + "presente" in self.oi and prefisso + "errore_vert" in self.oi:
+                    self.errori.append(tuple(self.oi[prefisso + c]
+                                             for c in ("presente", "errore_oriz", "errore_vert")))
+        self.slot_attuale = [self.oi[f"slot{s}_attuale"] for s in range(9)]
+        categorie = [n.removeprefix("mano_") for n in self.ing
+                     if n.startswith("mano_") and f"slot0_{n.removeprefix('mano_')}" in self.oi]
+        self.mano = [self.oi["mano_" + c] for c in categorie]
+        self.hotbar = [[self.oi[f"slot{s}_{c}"] for c in categorie] for s in range(9)]
         pre = [f"mob{i}_" for i in range(3)] + [f"giocatore{i}_" for i in range(2)]
         self.coppie = [(self.oi[p + "avanti"], self.oi[p + "destra"]) for p in pre]
         self.coppie += [(self.oi[p + "vel_avanti"], self.oi[p + "vel_destra"]) for p in pre]
@@ -94,6 +104,15 @@ class Simulatore:
         oi = self.oi
         return (o[oi["bersaglio_presente"]] < 0.5 and o[oi["giocatore0_presente"]] > 0.5
                 and o[oi["giocatore0_visibile"]] > 0.5 and o[oi["giocatore0_distanza"]] * 24 >= 6)
+
+    def proietta_osservazione(self, o, slot, dyaw, dpitch):
+        o[self.slot_attuale] = 0.0
+        o[self.slot_attuale[slot]] = 1.0
+        o[self.mano] = o[self.hotbar[slot]]
+        for presente, oriz, vert in self.errori:
+            if o[presente] > 0.5:
+                o[oriz] = ((o[oriz] * 180 - dyaw + 180) % 360 - 180) / 180
+                o[vert] -= dpitch / 90
 
     def azzera_memoria(self):
         for W in [self.W] + self.altre:
@@ -141,7 +160,8 @@ class Simulatore:
         lam = {n: float(persistenza.get(n, 0.0)) for n in self.binarie}
         lam_slot = float(persistenza.get("slot", 0.0))
         stato = {n: 0.0 for n in self.binarie}  # tasti scelti al tick prima (prima delle correzioni)
-        slot_prima, teso = 0, False
+        slot_prima = int(np.argmax(self.O[0, self.slot_attuale]))
+        teso = False
         self.fonte_arco = np.zeros(len(self.O), bool)
         self.incl_bot = np.zeros(len(self.O), np.float32)
         rng = np.random.default_rng(seme)
@@ -160,13 +180,7 @@ class Simulatore:
             o = self.O[t].copy()
             for k in range(5):
                 o[self.memoria[k]] = storia[k]
-            # Gli errori di mira dipendono da dove guarda il BOT, non da dove guardavi tu
-            for j in self.err_o:
-                if o[j] != 0:
-                    o[j] = ((o[j] * 180 - dyaw + 180) % 360 - 180) / 180
-            for j in self.err_v:
-                if o[j] != 0:
-                    o[j] = o[j] - dpitch / 90
+            self.proietta_osservazione(o, slot_prima, dyaw, dpitch)
             if self.i_incl is not None:  # l'inclinazione è quella del bot
                 pt = self.D[t, self.c["o_inclinazione"]] * 90
                 o[self.i_incl] = float(np.clip(pt + dpitch, -90, 90)) / 90
@@ -183,7 +197,7 @@ class Simulatore:
                 dentro = abs(eo) < np.degrees(np.arctan(0.35 / dist)) and abs(ev) < np.degrees(np.arctan(0.95 / dist))
                 mirino[t] = dentro and o[oi["bersaglio_giocatore"]] > 0.5
                 o[oi["mirino_su_giocatore"]] = float(mirino[t])
-                o[oi["mirino_su_entita"]] = float(mirino[t])
+                o[oi["mirino_su_entita"]] = float(dentro)
             out = self.rete(o)
             a = np.zeros(len(self.nomi_az), np.float32)
             for n in self.binarie:
@@ -193,6 +207,8 @@ class Simulatore:
                     z = out[ui[n]] + (self.spostamento_clic if n == "clic_sinistro" else 0.0)
                     a[ui[n]] = float(rng.random() < 1 / (1 + np.exp(-z)))
                 stato[n] = a[ui[n]]
+            escludi(a, out, ui["avanti"], ui["indietro"])
+            escludi(a, out, ui["sinistra"], ui["destra"])
             # Filtro dei clic a vuoto, come nel bot
             if (a[ui["clic_sinistro"]] > 0 and o[oi["bersaglio_presente"]] < 0.5 and o[oi["mirino_su_entita"]] < 0.5
                     and o[oi["mirino_su_blocco"]] < 0.5 and rng.random() >= CLIC_A_VUOTO):
@@ -200,7 +216,7 @@ class Simulatore:
             gruppo = "slot_con_clic" if a[ui["clic_sinistro"]] > 0 else "slot"
             s = int(np.argmax([out[ui[f"{gruppo}{k}"]] for k in range(9)]))
             # Come nel bot: lo slot resta quello di prima con la sua persistenza (niente salti avanti e indietro)
-            if gruppo == "slot" and t > 0 and rng.random() < lam_slot:
+            if gruppo == "slot" and rng.random() < lam_slot:
                 s = slot_prima
             a[ui[f"slot{s}"]] = 1
             if gruppo == "slot_con_clic":
@@ -273,6 +289,12 @@ TASTI_TENUTI = ("avanti", "indietro", "sinistra", "destra", "salto", "scatto", "
                 "tieni_sinistro", "tieni_destro")
 
 
+def escludi(azione, uscita, a, b):
+    """Come nel client: fra due tasti opposti prevale il logit maggiore."""
+    if azione[a] == 1 and azione[b] == 1:
+        azione[b if uscita[a] >= uscita[b] else a] = 0
+
+
 def pressioni_al_minuto(X, j):
     """Quante volte al minuto il tasto passa da rilasciato a premuto."""
     return float((np.diff(X[:, j]) > 0).sum()) / (len(X) / 1200)
@@ -318,7 +340,9 @@ def calibra_tasti(sims, t_dev, t_pesi, b_fermo, semi=2):
     scelta = {}
     for n in tasti:
         scelta[n] = min(griglia, key=lambda g: abs(np.log((risultati[g][n] + 0.5) / (tu[n] + 0.5))))
-    return scelta, tu, risultati
+    finali = [s.partita(k, t_dev, t_pesi, b_fermo, scelta)[0] for s in sims for k in range(semi)]
+    dopo = {n: np.mean([misura[n](a) for a in finali]) for n in tasti}
+    return scelta, tu, risultati[0.0], dopo
 
 
 def statistiche_mouse(g):
@@ -400,16 +424,16 @@ def main():
 
     if args.calibra_tasti:
         print(f"Cerco quanto tenere i tasti come li tieni tu, su {len(sims)} partite...")
-        scelta, tu_p, ris = calibra_tasti(sims, t_dev, t_pesi, b_fermo)
-        print(f"  {'tasto':16s}{'tu':>8s}{'prima':>8s}{'dopo':>8s}  persistenza")
+        scelta, tu_p, senza, dopo = calibra_tasti(sims, t_dev, t_pesi, b_fermo)
+        print(f"  {'tasto':16s}{'tu':>8s}{'senza':>8s}{'dopo':>8s}  persistenza")
         for n, g in scelta.items():
-            print(f"  {n:16s}{tu_p[n]:8.1f}{ris[0.0][n]:8.1f}{ris[g][n]:8.1f}  {g}")
+            print(f"  {n:16s}{tu_p[n]:8.1f}{senza[n]:8.1f}{dopo[n]:8.1f}  {g}")
         m["persistenza_tasti"] = scelta
         for s in sims:
             s.persistenza = scelta
         with open(args.modello, "w", encoding="utf-8") as f:
             json.dump(m, f)
-        print("  (salvata nel modello; pressioni al minuto: tu / bot prima / bot dopo)\n")
+        print("  (salvata nel modello; pressioni al minuto senza persistenza e con tutti i valori scelti)\n")
 
     if args.calibra_clic:
         print(f"Cerco quanto far cliccare il bot in combattimento, su {len(sims)} partite...")
@@ -483,7 +507,9 @@ def main():
             tutte.append((s, r + (s.incl_bot.copy(), s.fonte_arco.copy(), s.eo_bot.copy(), s.el_bot.copy())))
     Y = np.concatenate([s.Y for s in sims])
     tick = len(Y)
-    print(f"Registrazioni mai viste: {len(sims)}, {tick} tick ({tick / 1200:.1f} min), {args.partite} partite simulate ciascuna.\n")
+    calibrazione = args.calibra or args.calibra_tasti or args.calibra_clic or args.calibra_mira
+    gruppo = "Registrazioni di calibrazione" if calibrazione else "Registrazioni di prova"
+    print(f"{gruppo}: {len(sims)}, {tick} tick ({tick / 1200:.1f} min), {args.partite} partite simulate ciascuna.\n")
 
     def media_bot(fn):
         return np.mean([fn(r) for _, r in tutte])

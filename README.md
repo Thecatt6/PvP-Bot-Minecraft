@@ -155,6 +155,7 @@ python valuta.py --modello modello.json --sessione test/A.csv test/B.csv
 ```
 
 Il simulatore riproduce le osservazioni registrate e confronta mira, pause e frequenza dei comandi.
+Lo slot corrente e l'oggetto in mano seguono le scelte del bot. Per i tasti opposti applica la stessa precedenza del client.
 Per verificare le reazioni di Minecraft, il movimento e i risultati del combattimento serve l'arena locale.
 
 Se vuoi calibrare, usa un gruppo di registrazioni distinto da quello di prova. Le opzioni di
