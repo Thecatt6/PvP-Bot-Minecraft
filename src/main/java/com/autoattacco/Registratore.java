@@ -38,8 +38,10 @@ public final class Registratore {
 	}
 
 	private static BufferedWriter file;
+	private static BufferedWriter fileFotogrammi;
 	private static Path percorso;
 	private static long righe;
+	private static long inizioRegistrazioneNs, fotogrammi;
 	private static final Memoria memoria = new Memoria();
 	private static float[] osservazionePrima;
 	private static float yawPrima, pitchPrima;
@@ -90,6 +92,18 @@ public final class Registratore {
 		file = Files.newBufferedWriter(percorso, StandardCharsets.UTF_8);
 
 		file.write(intestazione());
+		inizioRegistrazioneNs = System.nanoTime();
+		fotogrammi = 0;
+		try {
+			Path cartellaFotogrammi = cartella.resolve("fotogrammi");
+			Files.createDirectories(cartellaFotogrammi);
+			Path percorsoFotogrammi = cartellaFotogrammi.resolve(nome);
+			fileFotogrammi = Files.newBufferedWriter(percorsoFotogrammi, StandardCharsets.UTF_8);
+			fileFotogrammi.write("tick,frame,tempo_ns,yaw_delta,pitch_delta\n");
+		} catch (IOException e) {
+			chiudiFotogrammi();
+			AutoAttaccoClient.LOG.warn("Impossibile creare il CSV dei movimenti del mouse", e);
+		}
 
 		righe = 0;
 		osservazionePrima = null;
@@ -106,6 +120,31 @@ public final class Registratore {
 			AutoAttaccoClient.LOG.error("Errore chiudendo {}", percorso, e);
 		}
 		file = null;
+		chiudiFotogrammi();
+	}
+
+	/** Registra il movimento effettivo del mouse, separato dal CSV a 20 Hz usato per l'addestramento. */
+	public static void registraFotogramma(float deltaYaw, float deltaPitch) {
+		if (file == null || fileFotogrammi == null || osservazionePrima == null) return;
+		try {
+			long tempoNs = System.nanoTime() - inizioRegistrazioneNs;
+			fileFotogrammi.write((righe + 1) + "," + fotogrammi++ + "," + tempoNs + ","
+					+ numero(deltaYaw) + "," + numero(deltaPitch) + "\n");
+		} catch (IOException e) {
+			AutoAttaccoClient.LOG.warn("Errore scrivendo il CSV dei movimenti del mouse", e);
+			chiudiFotogrammi();
+		}
+	}
+
+	private static void chiudiFotogrammi() {
+		if (fileFotogrammi == null) return;
+		try {
+			fileFotogrammi.close();
+		} catch (IOException e) {
+			AutoAttaccoClient.LOG.warn("Errore chiudendo il CSV dei movimenti del mouse", e);
+		} finally {
+			fileFotogrammi = null;
+		}
 	}
 
 	public static void tick(Minecraft mc) {

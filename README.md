@@ -49,6 +49,11 @@ e restano solo sul tuo PC. Menu aperti, morte e modalità spettatore non vengono
 - la **memoria corta**: le tue ultime 5 azioni e da quanti tick hai colpito o sei stato colpito
   (così la rete vede i ritmi: strafe, combo, W-tap, jump reset).
 
+Nella sottocartella `dati/fotogrammi/` viene creato anche un CSV per sessione, con una riga per ogni
+chiamata di aggiornamento del mouse: tick associato, indice del fotogramma, tempo trascorso in
+nanosecondi e delta di yaw/pitch. Sono inclusi anche i fotogrammi senza movimento. Il CSV principale
+resta invariato e continua a essere quello usato dai trainer esistenti.
+
 **Consigli:** per il PvP registra contro avversari diversi, non sempre lo stesso.
 Tieni gli oggetti sempre negli stessi slot (spada in 1, blocchi in 2–3...).
 Con 3 ore di PvP la rete ha abbastanza dati per somigliarti davvero.
