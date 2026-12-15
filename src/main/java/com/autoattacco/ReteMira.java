@@ -42,7 +42,9 @@ public final class ReteMira {
 	private final float[] media, dev;
 	private final int k;
 	private final float rotazioneMax, temperaturaPesi, temperaturaDev, spostamentoFermo;
-	private final float[][] profiloFotogrammi = new float[2][];
+	private final float[][] profiloGenerale = new float[2][];
+	private final float[][] profiloNormale = new float[2][];
+	private final float[][] profiloSmoothCamera = new float[2][];
 	private final ReteNeurale.Gru gru;
 
 	private ReteMira(JsonObject j) {
@@ -76,8 +78,12 @@ public final class ReteMira {
 		spostamentoFermo = j.has("spostamento_fermo") ? j.get("spostamento_fermo").getAsFloat() : 0f;
 		if (j.has("profilo_fotogrammi")) {
 			JsonObject profilo = j.getAsJsonObject("profilo_fotogrammi");
-			profiloFotogrammi[0] = leggiProfiloFotogrammi(profilo, "yaw");
-			profiloFotogrammi[1] = leggiProfiloFotogrammi(profilo, "pitch");
+			if (profilo.has("yaw") || profilo.has("pitch")) leggiProfiloFotogrammi(profilo, profiloGenerale);
+			if (profilo.has("generale")) leggiProfiloFotogrammi(profilo.getAsJsonObject("generale"), profiloGenerale);
+			if (profilo.has("normale")) leggiProfiloFotogrammi(profilo.getAsJsonObject("normale"), profiloNormale);
+			if (profilo.has("smooth_camera")) {
+				leggiProfiloFotogrammi(profilo.getAsJsonObject("smooth_camera"), profiloSmoothCamera);
+			}
 		}
 		gru = new ReteNeurale.Gru(j.getAsJsonObject("gru"));
 		// Prova: i primi tick di una partita con le uscite calcolate da PyTorch. Se non vengono uguali i pesi sono
@@ -128,8 +134,9 @@ public final class ReteMira {
 	}
 
 	/** Frazione della rotazione già avvenuta al tempo {@code t}; senza dati umani usa la curva lineare. */
-	public float frazioneFotogrammi(int asse, float t) {
-		float[] profilo = profiloFotogrammi[asse];
+	public float frazioneFotogrammi(int asse, float t, boolean smoothCamera) {
+		float[] profilo = (smoothCamera ? profiloSmoothCamera : profiloNormale)[asse];
+		if (profilo == null) profilo = profiloGenerale[asse];
 		if (profilo == null) return t;
 		double posizione = Mth.clamp(t, 0f, 1f) * (profilo.length - 1);
 		int prima = (int) posizione;
@@ -137,21 +144,25 @@ public final class ReteMira {
 		return Mth.lerp((float) (posizione - prima), profilo[prima], profilo[prima + 1]);
 	}
 
-	private static float[] leggiProfiloFotogrammi(JsonObject profilo, String asse) {
-		if (!profilo.has(asse)) return null;
-		float[] valori = vettore(profilo.getAsJsonArray(asse));
-		if (valori.length != PUNTI_PROFILO_FOTOGRAMMI || Math.abs(valori[0]) > 0.001f
-				|| Math.abs(valori[valori.length - 1] - 1f) > 0.001f) {
-			throw new IllegalArgumentException("profilo fotogrammi " + asse + " non valido");
-		}
-		float prima = 0f;
-		for (float valore : valori) {
-			if (!Float.isFinite(valore) || valore < prima || valore < 0f || valore > 1f) {
-				throw new IllegalArgumentException("profilo fotogrammi " + asse + " non monotono");
+	private static void leggiProfiloFotogrammi(JsonObject json, float[][] destinazione) {
+		String[] assi = {"yaw", "pitch"};
+		for (int asse = 0; asse < assi.length; asse++) {
+			String nome = assi[asse];
+			if (!json.has(nome)) continue;
+			float[] valori = vettore(json.getAsJsonArray(nome));
+			if (valori.length != PUNTI_PROFILO_FOTOGRAMMI || Math.abs(valori[0]) > 0.001f
+					|| Math.abs(valori[valori.length - 1] - 1f) > 0.001f) {
+				throw new IllegalArgumentException("profilo fotogrammi " + nome + " non valido");
 			}
-			prima = valore;
+			float prima = 0f;
+			for (float valore : valori) {
+				if (!Float.isFinite(valore) || valore < prima || valore < 0f || valore > 1f) {
+					throw new IllegalArgumentException("profilo fotogrammi " + nome + " non monotono");
+				}
+				prima = valore;
+			}
+			destinazione[asse] = valori;
 		}
-		return valori;
 	}
 
 	/** Svuota la memoria (accensione, morte). */

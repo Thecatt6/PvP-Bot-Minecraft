@@ -99,7 +99,7 @@ def carica_profilo_fotogrammi(cartella_dati, intervalli):
     """Curva mediana del movimento dentro un tick, appresa dai CSV laterali delle registrazioni J."""
     directory = os.path.join(cartella_dati, "fotogrammi")
     griglia = np.linspace(0.0, 1.0, PUNTI_PROFILO_FOTOGRAMMI)
-    profili = ([], [])
+    profili = {None: ([], []), False: ([], []), True: ([], [])}
     for sessione, inizio, fine in sorted(set(intervalli)):
         percorso = os.path.join(directory, sessione)
         if not os.path.isfile(percorso):
@@ -118,6 +118,7 @@ def carica_profilo_fotogrammi(cartella_dati, intervalli):
                 if not richieste.issubset(lettore.fieldnames or []):
                     print(f"  ! profilo fotogrammi ignorato: intestazione inattesa in {sessione}")
                     continue
+                ha_smooth_camera = "smooth_camera" in lettore.fieldnames
                 for riga in lettore:
                     try:
                         tick = int(riga["tick"])
@@ -125,16 +126,18 @@ def carica_profilo_fotogrammi(cartella_dati, intervalli):
                         tempo_ns = int(riga["tempo_ns"])
                         yaw = float(riga["yaw_delta"])
                         pitch = float(riga["pitch_delta"])
+                        modo_valore = int(riga["smooth_camera"]) if ha_smooth_camera else -1
                     except (TypeError, ValueError):
                         continue
                     if tick < 1 or frame < 0 or tempo_ns < 0 or not np.isfinite(yaw) or not np.isfinite(pitch):
                         continue
-                    gruppi.setdefault(tick, []).append((frame, tempo_ns, yaw, pitch))
+                    modo = bool(modo_valore) if modo_valore in (0, 1) else None
+                    gruppi.setdefault((tick, modo), []).append((frame, tempo_ns, yaw, pitch))
         except (OSError, csv.Error) as e:
             print(f"  ! profilo fotogrammi ignorato: {sessione}: {e}")
             continue
 
-        for tick, righe in gruppi.items():
+        for (tick, modo), righe in gruppi.items():
             indice_tick = tick - 1
             if indice_tick < inizio or indice_tick >= fine or indice_tick >= len(in_combat) or not in_combat[indice_tick]:
                 continue
@@ -157,16 +160,22 @@ def carica_profilo_fotogrammi(cartella_dati, intervalli):
                 cumulato = np.cumsum(delta_per_tempo) / totale
                 curva = np.interp(griglia, posizioni, cumulato, left=0.0, right=1.0)
                 curva[0], curva[-1] = 0.0, 1.0
-                profili[asse].append(np.maximum.accumulate(curva))
+                profili[modo][asse].append(np.maximum.accumulate(curva))
 
     nomi_asse = ("yaw", "pitch")
     risultato, conteggi = {}, {}
-    for asse, nome in enumerate(nomi_asse):
-        conteggi[nome] = len(profili[asse])
-        if conteggi[nome] >= MIN_TICK_PROFILO_FOTOGRAMMI:
-            mediana = np.median(np.asarray(profili[asse]), axis=0)
+    for modo, nome_modo in ((None, "generale"), (False, "normale"), (True, "smooth_camera")):
+        profilo_modo = {}
+        for asse, nome_asse in enumerate(nomi_asse):
+            campioni = profili[modo][asse]
+            conteggi[nome_modo + "_" + nome_asse] = len(campioni)
+            if len(campioni) < MIN_TICK_PROFILO_FOTOGRAMMI:
+                continue
+            mediana = np.median(np.asarray(campioni), axis=0)
             mediana[0], mediana[-1] = 0.0, 1.0
-            risultato[nome] = np.maximum.accumulate(mediana).round(4).tolist()
+            profilo_modo[nome_asse] = np.maximum.accumulate(mediana).round(4).tolist()
+        if profilo_modo:
+            risultato[nome_modo] = profilo_modo
     return risultato, conteggi
 
 
@@ -514,7 +523,8 @@ def main():
         out0, _ = rete(tens((p0.x[:5] - media) / dev))
     profilo_fotogrammi, tick_profilo = carica_profilo_fotogrammi(args.dati, intervalli_profilo)
     if profilo_fotogrammi:
-        print("Profilo temporale mira: " + ", ".join(f"{a} {n} tick" for a, n in tick_profilo.items()))
+        print("Profilo temporale mira: " + ", ".join(
+            f"{a} {n} tick" for a, n in tick_profilo.items() if n))
     modello = {
         "tipo": "rete_mira",
         "versione": 1,

@@ -23,6 +23,7 @@ public abstract class MouseHandlerMixin {
 	@Unique private float autoattacco$yawPrima;
 	@Unique private float autoattacco$pitchPrima;
 	@Unique private boolean autoattacco$registraFotogramma;
+	@Unique private boolean autoattacco$smoothCamera;
 
 	@Inject(method = "handleAccumulatedMovement", at = @At("HEAD"))
 	private void autoattacco$rotazioneFluida(CallbackInfo ci) {
@@ -35,6 +36,7 @@ public abstract class MouseHandlerMixin {
 				|| mc.gui.screen() != null) return;
 		autoattacco$yawPrima = player.getYRot();
 		autoattacco$pitchPrima = player.getXRot();
+		autoattacco$smoothCamera = mc.options.smoothCamera;
 		autoattacco$registraFotogramma = true;
 	}
 
@@ -44,6 +46,6 @@ public abstract class MouseHandlerMixin {
 		LocalPlayer player = Minecraft.getInstance().player;
 		if (player == null || !player.isAlive() || player.isSpectator()) return;
 		Registratore.registraFotogramma(Mth.wrapDegrees(player.getYRot() - autoattacco$yawPrima),
-				player.getXRot() - autoattacco$pitchPrima);
+				player.getXRot() - autoattacco$pitchPrima, autoattacco$smoothCamera);
 	}
 }

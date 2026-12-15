@@ -99,7 +99,7 @@ public final class Registratore {
 			Files.createDirectories(cartellaFotogrammi);
 			Path percorsoFotogrammi = cartellaFotogrammi.resolve(nome);
 			fileFotogrammi = Files.newBufferedWriter(percorsoFotogrammi, StandardCharsets.UTF_8);
-			fileFotogrammi.write("tick,frame,tempo_ns,yaw_delta,pitch_delta\n");
+			fileFotogrammi.write("tick,frame,tempo_ns,yaw_delta,pitch_delta,smooth_camera\n");
 		} catch (IOException e) {
 			chiudiFotogrammi();
 			AutoAttaccoClient.LOG.warn("Impossibile creare il CSV dei movimenti del mouse", e);
@@ -124,12 +124,12 @@ public final class Registratore {
 	}
 
 	/** Registra il movimento effettivo del mouse, separato dal CSV a 20 Hz usato per l'addestramento. */
-	public static void registraFotogramma(float deltaYaw, float deltaPitch) {
+	public static void registraFotogramma(float deltaYaw, float deltaPitch, boolean smoothCamera) {
 		if (file == null || fileFotogrammi == null || osservazionePrima == null) return;
 		try {
 			long tempoNs = System.nanoTime() - inizioRegistrazioneNs;
 			fileFotogrammi.write((righe + 1) + "," + fotogrammi++ + "," + tempoNs + ","
-					+ numero(deltaYaw) + "," + numero(deltaPitch) + "\n");
+					+ numero(deltaYaw) + "," + numero(deltaPitch) + "," + (smoothCamera ? 1 : 0) + "\n");
 		} catch (IOException e) {
 			AutoAttaccoClient.LOG.warn("Errore scrivendo il CSV dei movimenti del mouse", e);
 			chiudiFotogrammi();

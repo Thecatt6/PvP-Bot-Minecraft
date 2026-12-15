@@ -915,9 +915,11 @@ public final class BotNeurale {
 		if (!vuota) {
 			float t = mc.getDeltaTracker().getGameTimeDeltaPartialTick(true);
 			float frazioneYaw = frazioneRotazione[0] = Mth.clamp(
-					reteMira == null ? t : reteMira.frazioneFotogrammi(0, t), frazioneRotazione[0], 1f);
+					reteMira == null ? t : reteMira.frazioneFotogrammi(0, t, mc.options.smoothCamera),
+					frazioneRotazione[0], 1f);
 			float frazionePitch = frazioneRotazione[1] = Mth.clamp(
-					reteMira == null ? t : reteMira.frazioneFotogrammi(1, t), frazioneRotazione[1], 1f);
+					reteMira == null ? t : reteMira.frazioneFotogrammi(1, t, mc.options.smoothCamera),
+					frazioneRotazione[1], 1f);
 			if (rotazioneContinua) applicaContinua(p, frazioneYaw, frazionePitch);
 			else applicaParziale(p, Math.round(passiDaFare[0] * frazioneYaw),
 					Math.round(passiDaFare[1] * frazionePitch));

@@ -81,8 +81,8 @@ python allena_mira.py --dati "PERCORSO/.minecraft/autoattacco/dati" --uscita "PE
 
 Se le registrazioni includono i CSV in `dati/fotogrammi/`, l'allenamento salva anche una curva temporale
 per yaw e pitch: il bot distribuisce i passi del mouse nei fotogrammi seguendo il tuo ritmo in
-combattimento. Servono almeno 20 tick con movimento per asse; per le sessioni vecchie o con meno
-campioni resta la distribuzione lineare.
+combattimento. Le registrazioni distinguono Smooth Camera; servono almeno 20 tick con movimento per asse
+e modalità. Se i campioni specifici sono pochi, usa il profilo generico o la distribuzione lineare.
 
 Alla fine vedi:
 - quanto spesso fai ogni azione vs quanto la sceglie la rete;
