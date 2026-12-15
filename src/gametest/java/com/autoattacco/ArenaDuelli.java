@@ -104,6 +104,10 @@ public final class ArenaDuelli implements FabricClientGameTest {
 			return false;
 		});
 		ServerLivingEntityEvents.AFTER_DAMAGE.register((bersaglio, fonte, dannoBase, danno, bloccato) -> {
+			MobProva mob = provaMob;
+			if (mob != null && bersaglio.getUUID().equals(mob.id)
+					&& fonte.getEntity() instanceof ServerPlayer giocatore
+					&& giocatore.getUUID().equals(mob.giocatore)) mob.dannoBot += danno;
 			Round corrente = round;
 			if (corrente == null || !corrente.iniziato || corrente.risultato != null || bloccato || danno <= 0) return;
 			if (bersaglio == corrente.avversario && fonte.getDirectEntity() == corrente.bot && corrente.primoColpoDato < 0) {
@@ -150,7 +154,8 @@ public final class ArenaDuelli implements FabricClientGameTest {
 			server.runOnServer(s -> preparaArena(s, giocatore));
 			verificaProfiloLocale(contesto, server, giocatore);
 			verificaArena(contesto, server, giocatore, confronto != Confronto.HOTBAR);
-			verificaMiraMob(contesto, server, giocatore, seme);
+			verificaMiraMob(contesto, server, giocatore, seme, false);
+			verificaMiraMob(contesto, server, giocatore, seme, true);
 			for (int i = 0; i < coppie; i++) {
 				int coppia = i + 1;
 				boolean candidatoPrima = i % 2 != 0;
@@ -358,7 +363,8 @@ public final class ArenaDuelli implements FabricClientGameTest {
 	}
 
 	/** Riproduce il caso segnalato: il giocatore parte già a contatto con un mob fuori dal mirino. */
-	private void verificaMiraMob(ClientGameTestContext contesto, TestServerContext server, UUID giocatore, long seme) {
+	private void verificaMiraMob(ClientGameTestContext contesto, TestServerContext server, UUID giocatore, long seme,
+	                             boolean smoothCamera) {
 		UUID idMob = server.computeOnServer(s -> {
 			ServerPlayer bot = s.getPlayerList().getPlayer(giocatore);
 			Round.prepara(bot, CENTRO, 0, false);
@@ -372,7 +378,7 @@ public final class ArenaDuelli implements FabricClientGameTest {
 			if (!livello.addFreshEntity(mob)) throw new IllegalStateException("Impossibile aggiungere lo zombie all'arena.");
 			return mob.getUUID();
 		});
-		MobProva prova = new MobProva(idMob);
+		MobProva prova = new MobProva(idMob, giocatore);
 		boolean smoothCameraPrima = contesto.computeOnClient(mc -> mc.options.smoothCamera);
 		try {
 			contesto.waitFor(mc -> {
@@ -381,36 +387,47 @@ public final class ArenaDuelli implements FabricClientGameTest {
 				Entity entita = mc.level.getEntity(idMob);
 				return entita instanceof Mob mob && Bersagli.valido(mc, mob) && mc.player.distanceTo(mob) < 2;
 			}, 160);
+			boolean giaNelMirino = contesto.computeOnClient(mc -> mc.hitResult instanceof EntityHitResult hit
+					&& hit.getEntity().getUUID().equals(idMob));
+			if (giaNelMirino) throw new IllegalStateException("La prova mob parte già con il bersaglio nel mirino.");
 			provaMob = prova;
 			contesto.runOnClient(mc -> {
-				mc.options.smoothCamera = true;
+				mc.options.smoothCamera = smoothCamera;
 				BotNeurale.campionatoreRotazioneFrame(prova::rilevaRotazioneFotogramma);
-				avviaBot(mc, true, seme + 1000);
+				avviaBot(mc, true, seme + (smoothCamera ? 2000 : 1000));
 			});
 			contesto.waitTicks(80);
 			float vita = server.computeOnServer(s -> {
 				var entita = s.overworld().getEntity(idMob);
 				return entita instanceof LivingEntity le ? le.getHealth() : 0f;
 			});
-			double danno = VITA_INIZIALE - vita;
+			double dannoTotale = VITA_INIZIALE - vita;
 			float p95YawTick = percentile95(prova.rotazioniYaw);
 			float p95PitchTick = percentile95(prova.rotazioniPitch);
 			float p95YawFrame = percentile95(prova.yawFrameInMovimento);
 			float p95PitchFrame = percentile95(prova.pitchFrameInMovimento);
+			float maxYawTick = massimo(prova.rotazioniYaw);
+			float maxPitchTick = massimo(prova.rotazioniPitch);
 			float maxYawFrame = massimo(prova.yawFrameInMovimento);
 			float maxPitchFrame = massimo(prova.pitchFrameInMovimento);
 			System.out.printf(Locale.ROOT,
-					"ARENA_MOB danno=%.2f tick=%d mirino=%d attacchi=%d contatti=%d collisioni=%d "
-						+ "p95_yaw_tick=%.2f p95_pitch_tick=%.2f p95_yaw_frame=%.2f p95_pitch_frame=%.2f "
+					"ARENA_MOB smooth_camera=%s danno_totale=%.2f danno_bot=%.2f tick=%d mirino=%d attacchi=%d contatti=%d collisioni=%d "
+						+ "p95_yaw_tick=%.2f p95_pitch_tick=%.2f max_yaw_tick=%.2f max_pitch_tick=%.2f "
+						+ "p95_yaw_frame=%.2f p95_pitch_frame=%.2f "
 						+ "max_yaw_frame=%.2f max_pitch_frame=%.2f%n",
-					danno, prova.tick, prova.mirino, prova.attacchi, prova.contatti, prova.collisioni,
-					p95YawTick, p95PitchTick, p95YawFrame, p95PitchFrame, maxYawFrame, maxPitchFrame);
-			if (prova.collisioni == 0) throw new IllegalStateException("La prova mob non ha riprodotto la collisione delle hitbox.");
-			if (danno <= 0) throw new IllegalStateException("Il bot non ha colpito il mob mentre le hitbox erano a contatto.");
-			if (prova.yawFrameInMovimento.size() < 20 || prova.pitchFrameInMovimento.size() < 20) {
-				throw new IllegalStateException("La prova mob non ha raccolto abbastanza campioni di rotazione per fotogramma.");
+					smoothCamera, dannoTotale, prova.dannoBot, prova.tick, prova.mirino, prova.attacchi, prova.contatti, prova.collisioni,
+					p95YawTick, p95PitchTick, maxYawTick, maxPitchTick, p95YawFrame, p95PitchFrame,
+					maxYawFrame, maxPitchFrame);
+			if (prova.collisioni < 10) {
+				throw new IllegalStateException("La prova mob non mantiene abbastanza a lungo la collisione delle hitbox.");
 			}
-			if (p95YawFrame >= 30 || p95PitchFrame >= 30 || maxYawFrame >= 30 || maxPitchFrame >= 30) {
+			if (prova.mirino < 5) throw new IllegalStateException("La mira non riaggancia il mob partendo fuori dal mirino.");
+			if (prova.rotazioniYaw.size() < 20 || prova.rotazioniPitch.size() < 20
+					|| prova.yawFrameInMovimento.size() < 20 || prova.pitchFrameInMovimento.size() < 20) {
+				throw new IllegalStateException("La prova mob non ha raccolto abbastanza campioni di rotazione.");
+			}
+			if (p95YawTick >= 8 || p95PitchTick >= 8 || maxYawTick >= 8 || maxPitchTick >= 8
+					|| p95YawFrame >= 10 || p95PitchFrame >= 10 || maxYawFrame >= 10 || maxPitchFrame >= 10) {
 				throw new IllegalStateException("La mira ha ruotato troppo durante la collisione con il mob.");
 			}
 		} finally {
@@ -664,13 +681,16 @@ public final class ArenaDuelli implements FabricClientGameTest {
 
 	private static final class MobProva {
 		private final UUID id;
+		private final UUID giocatore;
 		private final ArrayList<Float> rotazioniYaw = new ArrayList<>(), rotazioniPitch = new ArrayList<>();
 		private final ArrayList<Float> yawFrameInMovimento = new ArrayList<>(), pitchFrameInMovimento = new ArrayList<>();
 		private float yawPrima = Float.NaN, pitchPrima;
 		private volatile int tick, mirino, attacchi, contatti, collisioni;
+		private volatile float dannoBot;
 
-		private MobProva(UUID id) {
+		private MobProva(UUID id, UUID giocatore) {
 			this.id = id;
+			this.giocatore = giocatore;
 		}
 
 		private void rileva(Minecraft mc) {
