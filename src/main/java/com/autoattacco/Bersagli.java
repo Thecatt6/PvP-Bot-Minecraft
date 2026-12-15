@@ -12,6 +12,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.OwnableEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 
@@ -117,8 +118,8 @@ public final class Bersagli {
 	}
 
 	/**
-	 * Il bersaglio che stai mirando: fra mob e giocatori entro {@link #RAGGIO_MIRA}, quello
-	 * più vicino al centro del mirino (non il più vicino a te, né l'ultimo colpito).
+	 * Il bersaglio colpito dal raycast, oppure quello con la hitbox più vicina al centro del mirino
+	 * entro {@link #RAGGIO_MIRA} (non necessariamente il più vicino a te o l'ultimo colpito).
 	 *
 	 * @param soloValidi true per il bot (solo bersagli permessi), false per la registrazione
 	 */
@@ -146,13 +147,13 @@ public final class Bersagli {
 		}
 		Entity migliore = null;
 		double erroreMinimo = Double.MAX_VALUE;
+		Vec3 sguardo = p.getViewVector(1f);
 		List<Entity> candidati = mc.level.getEntities(p, p.getBoundingBox().inflate(raggio),
 			e -> candidatoValido(mc, e, soloValidi));
 		for (Entity e : candidati) {
 			if (e.getBoundingBox().distanceToSqr(occhi) > raggio * raggio) continue;
 			if (!p.hasLineOfSight(e)) continue;
-			double[] err = errori(p, e.getBoundingBox().getCenter());
-			double tot = err[0] * err[0] + err[1] * err[1];
+			double tot = erroreHitbox(occhi, sguardo, e.getBoundingBox(), p.getYRot(), p.getXRot(), raggio);
 			if (tot < erroreMinimo) {
 				erroreMinimo = tot;
 				migliore = e;
@@ -170,6 +171,24 @@ public final class Bersagli {
 	static boolean risultatoMiratoValido(boolean candidatoValido, double distanzaSqr, double raggio) {
 		return candidatoValido && Double.isFinite(distanzaSqr) && distanzaSqr >= 0
 				&& Double.isFinite(raggio) && raggio >= 0 && distanzaSqr <= raggio * raggio;
+	}
+
+	static double erroreHitbox(Vec3 occhi, Vec3 sguardo, AABB hitbox, float yaw, float pitch, double raggio) {
+		if (hitbox.contains(occhi)) return 0;
+		Vec3 fine = occhi.add(sguardo.scale(raggio));
+		if (hitbox.clip(occhi, fine).isPresent()) return 0;
+
+		double profondita = hitbox.getCenter().subtract(occhi).dot(sguardo);
+		if (profondita <= 0 || !Double.isFinite(profondita)) return Double.POSITIVE_INFINITY;
+		Vec3 proiezione = occhi.add(sguardo.scale(Math.min(profondita, raggio)));
+		Vec3 punto = new Vec3(
+				Mth.clamp(proiezione.x, hitbox.minX, hitbox.maxX),
+				Mth.clamp(proiezione.y, hitbox.minY, hitbox.maxY),
+				Mth.clamp(proiezione.z, hitbox.minZ, hitbox.maxZ));
+		double[] angoli = direzione(occhi, punto);
+		double erroreYaw = Mth.wrapDegrees((float) angoli[0] - yaw);
+		double errorePitch = angoli[1] - pitch;
+		return erroreYaw * erroreYaw + errorePitch * errorePitch;
 	}
 
 	/** Errore di mira in gradi {orizzontale, verticale} verso un punto. */
