@@ -42,7 +42,7 @@ from torch import nn
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from mira_comune import (ROTAZIONE_MAX, carica_profilo_fotogrammi, dividi_sessioni, intestazione_csv,
-                         intestazione_normalizzata, leggi_csv, pesi_tick)  # noqa: E402
+                         intestazione_normalizzata, leggi_csv, maschera_mouse_fermo, pesi_tick)  # noqa: E402
 
 # ---------------------------------------------------------------- ingressi
 
@@ -52,7 +52,6 @@ SE_STESSO = ["a_terra", "in_acqua", "vel_avanti", "vel_destra", "vel_su", "ricar
 PREFISSI = ("bersaglio_", "giocatore0_", "mob0_", "mano_")
 TASTI = ["avanti", "indietro", "sinistra", "destra", "salto", "scatto", "accovacciato", "clic_sinistro", "clic_destro",
          "tieni_destro"]
-SOGLIA_FERMO = 0.05 / ROTAZIONE_MAX  # sotto 0.05 gradi per tick = mouse fermo
 
 
 def scegli_ingressi(intestazione):
@@ -183,7 +182,7 @@ def parti_uscita(out, k):
 def perdita(out, y, w, k):
     """Errore pesato per tick: mouse fermo (sì/no) + verosimiglianza della miscela 2D nei tick in cui muovi."""
     fermo, pesi, medie, logdev = parti_uscita(out, k)
-    fermo_vero = (y.abs() < SOGLIA_FERMO).all(dim=-1).float()
+    fermo_vero = maschera_mouse_fermo(y[..., 0], y[..., 1], ROTAZIONE_MAX).float()
     l_fermo = nn.functional.binary_cross_entropy_with_logits(fermo, fermo_vero, reduction="none")
     log_n = (-0.5 * ((y.unsqueeze(-2) - medie) / logdev.exp()) ** 2 - logdev - 0.9189385).sum(dim=-1)
     nll = -torch.logsumexp(torch.log_softmax(pesi, dim=-1) + log_n, dim=-1)
@@ -382,7 +381,7 @@ def main():
     if uscite:
         u, v, eo = np.concatenate(uscite), np.concatenate(veri), np.concatenate(err_o)
         gv = np.hypot(v[:, 0], v[:, 1])
-        fermo_vero = np.mean(gv < 0.05)
+        fermo_vero = np.mean(maschera_mouse_fermo(v[:, 0], v[:, 1]))
         basso, alto = -10.0, 10.0
         for _ in range(50):
             sposta = (basso + alto) / 2
@@ -394,7 +393,8 @@ def main():
         def stat(g):
             sul = eo < 3
             return (np.median(g), np.percentile(g, 95), 100 * np.mean(g > 15),
-                    100 * np.mean(g[sul] > 10) if sul.any() else np.nan, 100 * np.mean(g < 0.05))
+                    100 * np.mean(g[sul] > 10) if sul.any() else np.nan,
+                    100 * np.mean(maschera_mouse_fermo(g, np.zeros_like(g))))
         tuoi = stat(gv)
         migliore_d = None
         for t in (0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1):

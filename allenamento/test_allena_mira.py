@@ -5,7 +5,20 @@ from pathlib import Path
 
 import numpy as np
 
-from mira_comune import carica_profilo_fotogrammi, pesi_tick
+from mira_comune import ROTAZIONE_MAX, carica_profilo_fotogrammi, maschera_mouse_fermo, pesi_tick
+
+
+class SogliaFermoTest(unittest.TestCase):
+    def test_training_e_taratura_usano_il_modulo_totale_del_giro(self):
+        giri = np.asarray([[0.04, 0.04], [0.03, 0.02], [0.01, 0.04], [0.0, 0.0]], dtype=np.float32)
+        atteso = np.asarray([False, True, True, True])
+
+        etichette_training = maschera_mouse_fermo(giri[:, 0] / ROTAZIONE_MAX,
+                                                  giri[:, 1] / ROTAZIONE_MAX, ROTAZIONE_MAX)
+        etichette_taratura = maschera_mouse_fermo(giri[:, 0], giri[:, 1])
+
+        np.testing.assert_array_equal(etichette_training, atteso)
+        np.testing.assert_array_equal(etichette_taratura, atteso)
 
 
 class ProfiloFotogrammiTest(unittest.TestCase):

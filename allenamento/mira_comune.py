@@ -6,8 +6,15 @@ import re
 import numpy as np
 
 ROTAZIONE_MAX = 60.0  # gradi per tick che valgono 1.0 (uguale a Osservazione.ROTAZIONE_MAX nella mod)
+SOGLIA_FERMO_GRADI = 0.05
 PUNTI_PROFILO_FOTOGRAMMI = 17
 MIN_TICK_PROFILO_FOTOGRAMMI = 20
+
+
+def maschera_mouse_fermo(yaw, pitch, gradi_per_unita=1.0):
+    """Indica il mouse fermo dal modulo del giro; supporta sia array NumPy sia tensori PyTorch."""
+    scala_quadrata = gradi_per_unita * gradi_per_unita
+    return (yaw * yaw + pitch * pitch) * scala_quadrata < SOGLIA_FERMO_GRADI * SOGLIA_FERMO_GRADI
 
 
 def intestazione_csv(percorso):
