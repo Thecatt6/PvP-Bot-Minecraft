@@ -71,6 +71,13 @@ public final class MiraRavvicinataTest {
 			richiedi(giro[0] == 0f && giro[1] > 0f,
 					"Lo yaw non resta stabile con gli occhi sopra l'impronta del mob.");
 
+			// Appena fuori da un angolo della hitbox, il punto utile è così vicino agli occhi che lo yaw
+			// cambia bruscamente al minimo spostamento del mob. Blocca solo lo yaw instabile.
+			AABB angoloVicino = new AABB(0.005, 0, 0.005, 0.605, 1.8, 0.605);
+			giro = correggi(angoloVicino, 135f, 0f);
+			richiedi(giro[0] == 0f,
+					"Lo yaw oscilla quando il punto di mira è quasi sovrapposto agli occhi durante una collisione.");
+
 		AABB contatto = davanti.move(0, 0, 0.04);
 		AABB margine = davanti.move(0, 0, 0.11);
 		AABB distante = davanti.move(0, 0, 0.20);

@@ -10,6 +10,7 @@ final class MiraRavvicinata {
 	private static final float MASSIMO_GRADI_PER_TICK = 4f;
 	private static final double ENTRATA = 0.08;
 	private static final double USCITA = 0.16;
+	private static final double DISTANZA_YAW_MINIMA = 0.08;
 
 	private MiraRavvicinata() {}
 
@@ -33,13 +34,14 @@ final class MiraRavvicinata {
 				dentro(proiezione.y, hitbox.minY, hitbox.maxY),
 				dentro(proiezione.z, hitbox.minZ, hitbox.maxZ));
 		double[] angoli = Bersagli.direzione(occhi, punto);
+		double distanzaOrizzontale = Math.hypot(punto.x - occhi.x, punto.z - occhi.z);
 
 		boolean circondaOcchi = occhi.x >= hitbox.minX && occhi.x <= hitbox.maxX
 				&& occhi.z >= hitbox.minZ && occhi.z <= hitbox.maxZ;
-		// Se gli occhi sono sopra l'impronta orizzontale del mob, lo yaw verso la sua hitbox e mal
-		// definito: congelalo. La sola sovrapposizione dei corpi non basta, altrimenti il bot non puo
-		// riagganciare un mob che gli passa accanto con il mirino fuori bersaglio.
-		giro[0] = circondaOcchi
+		// Se gli occhi sono sopra l'impronta orizzontale del mob, o il punto utile è quasi sovrapposto
+		// agli occhi, lo yaw verso la hitbox è mal definito: congelalo. La sola sovrapposizione dei
+		// corpi non basta, altrimenti il bot non può riagganciare un mob che gli passa accanto fuori mira.
+		giro[0] = circondaOcchi || distanzaOrizzontale < DISTANZA_YAW_MINIMA
 				? 0f : correzione(Mth.wrapDegrees(angoli[0] - yaw));
 		giro[1] = correzione(angoli[1] - pitch);
 	}
