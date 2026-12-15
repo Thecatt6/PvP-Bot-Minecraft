@@ -1,8 +1,16 @@
 package com.autoattacco;
 
-/** Limita la partenza di un giro. Le frenate e le pause decise dalla rete restano immediate. */
+/** Limiti di mira: partenze più stabili e finestre corte mentre la rotazione segue un bersaglio. */
 final class MiraStabile {
 	private MiraStabile() {}
+
+	/** I limiti a 20 e 100 tick valgono solo mentre il bot orienta liberamente la visuale. */
+	static boolean insegueBersaglio(String fonte, boolean aContatto) {
+		return aContatto || (fonte != null && (fonte.contains("aggancio") || fonte.startsWith("mira")
+				|| fonte.startsWith("profilo") || fonte.startsWith("arco")
+				|| fonte.startsWith("lancio") || fonte.startsWith("pala")
+				|| fonte.contains("correzione") || fonte.contains("lontano") || fonte.contains("apertura")));
+	}
 
 	static float limitaAccelerazione(float voluto, float precedente, float massimoAumento) {
 		if (!Float.isFinite(voluto)) return 0f;

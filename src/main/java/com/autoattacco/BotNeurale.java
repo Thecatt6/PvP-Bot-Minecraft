@@ -602,7 +602,7 @@ public final class BotNeurale {
 			// ti gira attorno li superavi e la mira si bloccava (giro 0) finché il bersaglio non era perso
 			// La mira a contatto salta l'aggancio normale, ma sta comunque inseguendo il mob: i limiti lunghi
 			// possono saturarsi mentre gli giri intorno e bloccare proprio la correzione finale.
-			boolean insegue = mobAContatto != null || fonteMira.contains("aggancio") || fonteMira.startsWith("mira");
+			boolean insegue = MiraStabile.insegueBersaglio(fonteMira, mobAContatto != null);
 			giro[0] = limita(giro[0], storiaOriz, "oriz", insegue);
 			giro[1] = limita(giro[1], storiaVert, "vert", insegue);
 		}
