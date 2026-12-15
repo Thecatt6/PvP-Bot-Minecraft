@@ -8,7 +8,7 @@ public final class SelezioneBersagliTest {
 
 	public static void main(String[] args) {
 		verifica();
-		System.out.println("Selezione bersagli: candidati non validi saltati, ordine per distanza conservato.");
+		System.out.println("Selezione bersagli: candidati non validi saltati e raycast limitato al raggio.");
 	}
 
 	static void verifica() {
@@ -24,6 +24,12 @@ public final class SelezioneBersagliTest {
 		if (Bersagli.primoValido(vicini.subList(0, 2), Candidato::valido) != null
 				|| Bersagli.primoValido(List.<Candidato>of(), Candidato::valido) != null) {
 			throw new IllegalStateException("La selezione ha restituito un candidato non valido o inesistente.");
+		}
+		if (!Bersagli.risultatoMiratoValido(true, 35.9, 6)
+				|| Bersagli.risultatoMiratoValido(false, 1, 6)
+				|| Bersagli.risultatoMiratoValido(true, 36.1, 6)
+				|| Bersagli.risultatoMiratoValido(true, Double.NaN, 6)) {
+			throw new IllegalStateException("Il risultato del raycast supera validità o raggio.");
 		}
 	}
 

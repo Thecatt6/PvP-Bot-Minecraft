@@ -12,6 +12,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.OwnableEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -136,13 +137,18 @@ public final class Bersagli {
 	private static Entity piuVicinoAlMirino(Minecraft mc, boolean soloValidi, double raggio) {
 		LocalPlayer p = mc.player;
 		Vec3 occhi = p.getEyePosition();
+		if (mc.hitResult instanceof EntityHitResult hit) {
+			Entity colpitoDalMirino = hit.getEntity();
+			if (risultatoMiratoValido(candidatoValido(mc, colpitoDalMirino, soloValidi),
+					colpitoDalMirino.getBoundingBox().distanceToSqr(occhi), raggio)) {
+				return colpitoDalMirino;
+			}
+		}
 		Entity migliore = null;
 		double erroreMinimo = Double.MAX_VALUE;
 		List<Entity> candidati = mc.level.getEntities(p, p.getBoundingBox().inflate(raggio),
-				e -> (e instanceof Mob || e instanceof Player) && e.isAlive() && !e.isSpectator());
+			e -> candidatoValido(mc, e, soloValidi));
 		for (Entity e : candidati) {
-			if (soloValidi && !valido(mc, e)) continue;
-			if (!soloValidi && e instanceof OwnableEntity own && own.getOwnerReference() != null) continue;
 			if (e.getBoundingBox().distanceToSqr(occhi) > raggio * raggio) continue;
 			if (!p.hasLineOfSight(e)) continue;
 			double[] err = errori(p, e.getBoundingBox().getCenter());
@@ -153,6 +159,17 @@ public final class Bersagli {
 			}
 		}
 		return migliore;
+	}
+
+	private static boolean candidatoValido(Minecraft mc, Entity e, boolean soloValidi) {
+		if (!(e instanceof Mob || e instanceof Player) || !e.isAlive() || e.isSpectator()) return false;
+		if (soloValidi) return valido(mc, e);
+		return !(e instanceof OwnableEntity own && own.getOwnerReference() != null);
+	}
+
+	static boolean risultatoMiratoValido(boolean candidatoValido, double distanzaSqr, double raggio) {
+		return candidatoValido && Double.isFinite(distanzaSqr) && distanzaSqr >= 0
+				&& Double.isFinite(raggio) && raggio >= 0 && distanzaSqr <= raggio * raggio;
 	}
 
 	/** Errore di mira in gradi {orizzontale, verticale} verso un punto. */
