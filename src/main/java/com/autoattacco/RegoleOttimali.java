@@ -69,20 +69,21 @@ public final class RegoleOttimali {
 	// I numeri regolabili sono in ConfigRegole (file regole_ottimali.properties).
 
 	// Stato
+	private static final StatoBersaglioPvP statoBersaglio = new StatoBersaglioPvP();
 	private static int tick;
 	private static int ultimoClic = -100, tickDaColpo = 100;
-	private static int hurtBersaglioPrima, hurtMioPrima, idBersaglioPrima = -1;
+	private static int hurtBersaglioPrima, hurtMioPrima;
 	private static int reset = -1;         // tick dal colpo durante il W/S-tap (-1 = niente)
 	private static boolean stap;
 	private static int durataReset, ritardoReset;
-	private static int hurtClic = 1, ritardoClic, tickColpibile;
+	private static int hurtClic = 1, ritardoClic;
 	private static double distanzaIdeale = 2.8, troppoVicino = 2.2, distanzaSalti = 8.0;
 	private static int saltoTra = -1;     // jump reset in ritardo: fra quanti tick saltare
 	private static int lato, tickLato;     // -1 sinistra, 1 destra, 0 niente
 	private static int durataTratto;
 	private static boolean inPausa, counterDeciso;
 	private static float sogliaCounter = 6f;
-	private static int canna = -1, prossimaCanna, presaA = -1;
+	private static int prossimaCanna;
 	private static double sogliaCanna = 5.0;
 	private static float erroreCanna = 8f;
 	private static int attesaCanna = 9, ritardoLancio = 1, ritornoCanna;
@@ -93,19 +94,19 @@ public final class RegoleOttimali {
 	private static int tickNuovoBersaglio = 999, reazioneBersaglio;
 	private static boolean aperturaClassica;
 	private static boolean primoColpoDato;
-	private static int tickMirinoSuMe, reazioneCounter;
+	private static int reazioneCounter;
 	private static double rumoreDistanza;
 	private static float rumoreMirino;
 	private static int fase, tickFase, durataFase = 80; // 0 normale, 1 aggressivo, 2 prudente
 	private static int colpiPresiDiFila, tickCombattimento;
 	// Moderno
 	private static double sogliaCarica = 0.95, sogliaSalto = 0.48;
-	private static boolean critico, ultimoClicInScatto, scudoDeciso, asciaDecisa, suoSwingPrima;
-	private static int attesaCritico = 4, tickPronto, hitSelectTra = -1, suoUltimoColpo = 100;
+	private static boolean critico, ultimoClicInScatto;
+	private static int attesaCritico = 4, tickPronto;
 	private static int scudoTick = -1, durataScudoOra;
-	private static int ascia = -1, reazioneAscia, ritornoSpada, asciaColpitoA = -1;
+	private static int reazioneAscia, ritornoSpada;
 	// Abitudini
-	private static int accovacciato, clicExtra;
+	private static int accovacciato;
 	private static boolean tempismoClassico = true;
 	private static boolean tenevaSpazio;
 	private static Boolean provaDistanzaDuello;
@@ -140,7 +141,7 @@ public final class RegoleOttimali {
 	static boolean miraApertura(Entity bersaglio) {
 		boolean usaMira = provaMiraApertura != null ? provaMiraApertura : MIRA_APERTURA;
 		return usaMira && aperturaClassica && !primoColpoDato && bersaglio != null
-				&& bersaglio.getId() == idBersaglioPrima && tickNuovoBersaglio >= 2 && tickNuovoBersaglio < 18;
+				&& bersaglio.getId() == statoBersaglio.id && tickNuovoBersaglio >= 2 && tickNuovoBersaglio < 18;
 	}
 
 	public static void azzera() {
@@ -151,26 +152,22 @@ public final class RegoleOttimali {
 		tickDaColpo = 100;
 		hurtBersaglioPrima = 0;
 		hurtMioPrima = 0;
-		idBersaglioPrima = -1;
+		statoBersaglio.azzera();
 		tenevaSpazio = false;
 		reset = -1;
 		saltoTra = -1;
-		tickColpibile = 0;
 		lato = 0;
 		tickLato = 0;
 		durataTratto = 0;
 		inPausa = false;
 		counterDeciso = false;
-		canna = -1;
 		prossimaCanna = 0;
-		presaA = -1;
 		mangia = -1;
 		slotCibo = -1;
 		tickNuovoBersaglio = 999;
 		reazioneBersaglio = 0;
 		aperturaClassica = false;
 		primoColpoDato = false;
-		tickMirinoSuMe = 0;
 		reazioneCounter = 0;
 		rumoreDistanza = 0;
 		rumoreMirino = 0;
@@ -180,16 +177,8 @@ public final class RegoleOttimali {
 		colpiPresiDiFila = 0;
 		tickCombattimento = 0;
 		ultimoClicInScatto = false;
-		scudoDeciso = false;
-		asciaDecisa = false;
-		suoSwingPrima = false;
-		hitSelectTra = -1;
-		suoUltimoColpo = 100;
 		scudoTick = -1;
-		ascia = -1;
-		asciaColpitoA = -1;
 		accovacciato = 0;
-		clicExtra = 0;
 		nuovoColpo(rnd);
 		nuovaCanna(rnd);
 		nuoveSoglieCibo(rnd);
@@ -215,7 +204,7 @@ public final class RegoleOttimali {
 		float probCritico = fase() == 1 ? Math.min(1f, PROB_CRITICO * 1.25f) : PROB_CRITICO;
 		critico = CRITICI && rnd.nextFloat() < probCritico;
 		tickPronto = 0;
-		scudoDeciso = false;
+		statoBersaglio.scudoDeciso = false;
 	}
 
 	/** Un errore "da umano" con probabilità prob, che cresce con la stanchezza (minuti di combattimento). */
@@ -280,7 +269,7 @@ public final class RegoleOttimali {
 
 	/** true mentre c'è una sequenza da non interrompere (canna lanciata o cibo in corso). */
 	public static boolean occupato() {
-		return canna >= 0 || mangia >= 0 || ascia >= 0 || scudoTick >= 0;
+		return statoBersaglio.canna >= 0 || mangia >= 0 || statoBersaglio.ascia >= 0 || scudoTick >= 0;
 	}
 
 	/** La modalità mista ha cliccato (anche se l'ha deciso la rete): serve a riconoscere i colpi a segno. */
@@ -330,24 +319,30 @@ public final class RegoleOttimali {
 		if (colpitoOra) colpiPresiDiFila++;
 
 		if (g == null) {
-			canna = -1;
+			int slotCannaRitiro = statoBersaglio.canna >= 0 && p.fishing != null
+					? trovaSlot(p, Oggetti.CANNA) : -1;
+			statoBersaglio.nessunBersaglio();
 			reset = -1;
 			saltoTra = -1;
 			lato = 0;
 			inPausa = false;
-			idBersaglioPrima = -1;
 			tenevaSpazio = false;
 			primoColpoDato = false;
 			scudoTick = -1;
-			ascia = -1;
-			hitSelectTra = -1;
 			int s = mangia(p, azione, Double.MAX_VALUE, rnd);
 			if (s >= 0) return s;
+			if (slotCannaRitiro >= 0) {
+				azione[Osservazione.CLIC_DESTRO] = 1;
+				return slotCannaRitiro;
+			}
 			return slotArma >= 0 ? slotArma : slotAttuale;
 		}
 
 		// Il mio colpo è andato a segno? (l'hurtTime dell'avversario risale subito dopo un mio clic)
-		if (g.getId() != idBersaglioPrima) {
+		boolean avevaCannaLanciata = statoBersaglio.canna >= 0 && p.fishing != null;
+		boolean cambioBersaglio = statoBersaglio.seleziona(g.getId());
+		int slotCannaRitiro = cambioBersaglio && avevaCannaLanciata ? trovaSlot(p, Oggetti.CANNA) : -1;
+		if (cambioBersaglio) {
 			hurtBersaglioPrima = g.hurtTime;
 			tenevaSpazio = false;
 			primoColpoDato = false;
@@ -368,10 +363,9 @@ public final class RegoleOttimali {
 			colpiPresiDiFila = 0;
 			nuovoColpo(rnd);
 			// abitudine (1.8): qualche clic in più mentre è ancora invulnerabile, come fai tu
-			clicExtra = Impostazioni.combattimento18() ? scegli(CLIC_EXTRA, rnd) : 0;
+			statoBersaglio.clicExtra = Impostazioni.combattimento18() ? scegli(CLIC_EXTRA, rnd) : 0;
 		}
 		hurtBersaglioPrima = g.hurtTime;
-		idBersaglioPrima = g.getId();
 
 		Vec3 occhi = p.getEyePosition();
 		double dist = Math.sqrt(g.getBoundingBox().distanceToSqr(occhi));
@@ -398,26 +392,29 @@ public final class RegoleOttimali {
 		// --- Moderno: carica dell'attacco, colpi dell'avversario, scudo suo ---
 		double carica = p.getAttackStrengthScale(0.5f);
 		boolean suoSwing = g.isSwinging();
-		if (suoSwing && !suoSwingPrima) {
-			suoUltimoColpo = 0;
-			scudoDeciso = false; // nuovo scambio: si può decidere di nuovo se parare
+		if (suoSwing && !statoBersaglio.suoSwingPrima) {
+			statoBersaglio.suoUltimoColpo = 0;
+			statoBersaglio.scudoDeciso = false; // nuovo scambio: si può decidere di nuovo se parare
 		} else {
-			suoUltimoColpo++;
+			statoBersaglio.suoUltimoColpo++;
 		}
-		suoSwingPrima = suoSwing;
+		statoBersaglio.suoSwingPrima = suoSwing;
 		boolean luiPara = moderno && g.isBlocking();
-		if (!luiPara) asciaDecisa = false;
-		if (moderno && HIT_SELECT_MODERNO && colpitoOra && dist <= PORTATA + 0.3 && rnd.nextFloat() < PROB_HIT_SELECT) {
-			hitSelectTra = REAZIONI ? scegli(REAZIONE_HIT_SELECT, rnd) : 0;
+		if (!luiPara) statoBersaglio.asciaDecisa = false;
+		if (moderno && HIT_SELECT_MODERNO && !cambioBersaglio && colpitoOra
+				&& dist <= PORTATA + 0.3 && rnd.nextFloat() < PROB_HIT_SELECT) {
+			statoBersaglio.hitSelectTra = REAZIONI ? scegli(REAZIONE_HIT_SELECT, rnd) : 0;
 		}
 
 		// --- Cibo: ha la precedenza se la vita è bassa e l'avversario è lontano ---
 		int slotMangia = mangia(p, azione, dist, rnd);
 		if (slotMangia >= 0) {
 			tenevaSpazio = false;
-			canna = -1;
+			statoBersaglio.canna = -1;
+			statoBersaglio.presaA = -1;
 			scudoTick = -1;
-			ascia = -1;
+			statoBersaglio.ascia = -1;
+			statoBersaglio.asciaColpitoA = -1;
 			// mentre mangi ti allontani all'indietro (si guarda ancora l'avversario)
 			if (dist < distanzaSicura + 3) muoviVerso(azione, erroreOriz + 180f);
 			return slotMangia;
@@ -447,7 +444,8 @@ public final class RegoleOttimali {
 		if (STRAFE && dist < DISTANZA_STRAFE && !inseguimento) {
 			tickLato++;
 			float suo = erroreSuo(g, p) + rumoreMirino;
-			tickMirinoSuMe = Math.abs(suo) < sogliaCounter ? tickMirinoSuMe + 1 : 0;
+			statoBersaglio.tickMirinoSuMe = Math.abs(suo) < sogliaCounter
+					? statoBersaglio.tickMirinoSuMe + 1 : 0;
 			int lontanoDalMirino = suo > 0 ? -1 : 1;
 			int voluto = lato;
 			boolean nuovoTratto = false;
@@ -456,7 +454,8 @@ public final class RegoleOttimali {
 				voluto = lontanoDalMirino;
 				nuovoTratto = true;
 			} else if (!inPausa && !counterDeciso && tickLato >= TRATTO_MIN_COUNTER && Math.abs(suo) < sogliaCounter
-					&& dist < PORTATA + 0.5 && p.hurtTime == 0 && tickMirinoSuMe > reazioneCounter) {
+					&& dist < PORTATA + 0.5 && p.hurtTime == 0
+					&& statoBersaglio.tickMirinoSuMe > reazioneCounter) {
 				// counter strafe: il suo mirino mi ha raggiunto e può colpirmi -> di solito cambio lato
 				counterDeciso = true;
 				if (rnd.nextFloat() < PROB_COUNTER) {
@@ -504,7 +503,8 @@ public final class RegoleOttimali {
 			if (dist < troppoVicino + spostaFase * 0.5) azione[Osservazione.INDIETRO] = 1;
 		}
 		boolean usaDistanzaDuello = provaDistanzaDuello != null ? provaDistanzaDuello : DISTANZA_DUELLO;
-		if (tempoClassico && usaDistanzaDuello && canna < 0 && Oggetti.daMischia(p.getMainHandItem())) {
+		if (tempoClassico && usaDistanzaDuello && statoBersaglio.canna < 0
+				&& Oggetti.daMischia(p.getMainHandItem())) {
 			DistanzaDuello.Movimento movimento = DistanzaDuello.scegli(dist, PORTATA,
 					troppoVicino + spostaFase * 0.5, erroreOriz, tenevaSpazio);
 			tenevaSpazio = movimento != DistanzaDuello.Movimento.AVVICINA;
@@ -536,8 +536,9 @@ public final class RegoleOttimali {
 		if (azione[Osservazione.AVANTI] == 1) azione[Osservazione.INDIETRO] = 0;
 
 		// --- Moderno: critici (salto con la carica a metà, colpo cadendo senza scatto) ---
-		boolean critEff = moderno && critico && CRITICI && dist < CRITICO_ENTRO && !p.isInWater() && hitSelectTra < 0;
-		if (critEff && ascia < 0 && scudoTick < 0) {
+		boolean critEff = moderno && critico && CRITICI && dist < CRITICO_ENTRO && !p.isInWater()
+				&& statoBersaglio.hitSelectTra < 0;
+		if (critEff && statoBersaglio.ascia < 0 && scudoTick < 0) {
 			if (p.onGround() && reagito && dist < PORTATA + 0.6 && carica >= sogliaSalto && !luiPara) {
 				azione[Osservazione.SALTO] = 1;
 			}
@@ -555,11 +556,13 @@ public final class RegoleOttimali {
 		if (scudoTick >= 0) {
 			scudoTick++;
 			boolean abbassa = !hoScudo || scudoTick > durataScudoOra || dist > SCUDO_DISTANZA + 1.5
-					|| (carica >= sogliaCarica - 0.1 && dist <= PORTATA + 0.5) || hitSelectTra >= 0 || luiPara;
+				|| (carica >= sogliaCarica - 0.1 && dist <= PORTATA + 0.5)
+				|| statoBersaglio.hitSelectTra >= 0 || luiPara;
 			if (abbassa) scudoTick = -1;
-		} else if (hoScudo && reagito && !scudoDeciso && dist < SCUDO_DISTANZA && carica < SCUDO_SOTTO
-				&& suoUltimoColpo >= 8 && p.hurtTime == 0 && ascia < 0) {
-			scudoDeciso = true;
+		} else if (hoScudo && reagito && !statoBersaglio.scudoDeciso && dist < SCUDO_DISTANZA
+				&& carica < SCUDO_SOTTO && statoBersaglio.suoUltimoColpo >= 8 && p.hurtTime == 0
+				&& statoBersaglio.ascia < 0) {
+			statoBersaglio.scudoDeciso = true;
 			float pr = Oggetti.categoria(g.getMainHandItem()) == Oggetti.ASCIA ? PROB_SCUDO_CONTRO_ASCIA : PROB_SCUDO;
 			if (rnd.nextFloat() < pr) {
 				scudoTick = 0;
@@ -574,37 +577,38 @@ public final class RegoleOttimali {
 		// --- Moderno: ascia contro il suo scudo (lo disattiva per 5 secondi), poi di nuovo spada ---
 		int slotAscia = trovaSlot(p, Oggetti.ASCIA);
 		boolean miroLui = mc.hitResult instanceof EntityHitResult eh && eh.getEntity() == g;
-		if (ascia < 0 && moderno && ASCIA_SCUDO && luiPara && !asciaDecisa && slotAscia >= 0 && slotAscia != slotArma
-				&& dist < PORTATA + 1.0 && reagito && canna < 0) {
-			asciaDecisa = true;
+		if (statoBersaglio.ascia < 0 && moderno && ASCIA_SCUDO && luiPara && !statoBersaglio.asciaDecisa
+				&& slotAscia >= 0 && slotAscia != slotArma && dist < PORTATA + 1.0 && reagito
+				&& statoBersaglio.canna < 0) {
+			statoBersaglio.asciaDecisa = true;
 			if (rnd.nextFloat() < PROB_ASCIA) {
-				ascia = 0;
+				statoBersaglio.ascia = 0;
 				reazioneAscia = REAZIONI ? scegli(REAZIONE_ASCIA, rnd) : 1;
 				ritornoSpada = scegli(RITORNO_SPADA, rnd);
-				asciaColpitoA = -1;
+				statoBersaglio.asciaColpitoA = -1;
 				scudoTick = -1;
 			}
 		}
-		if (ascia >= 0) {
-			int passo = ascia++;
+		if (statoBersaglio.ascia >= 0) {
+			int passo = statoBersaglio.ascia++;
 			if (slotAscia < 0 || passo > reazioneAscia + 25) {
-				ascia = -1;
+				statoBersaglio.ascia = -1;
 			} else if (passo >= reazioneAscia) {
-				if (asciaColpitoA < 0) {
+				if (statoBersaglio.asciaColpitoA < 0) {
 					// prima cambia slot, dal tick dopo colpisce (anche senza ricarica: lo scudo si disattiva lo stesso)
 					if (slotAttuale == slotAscia && miroLui && dist <= PORTATA) {
 						azione[Osservazione.CLIC_SINISTRO] = 1;
 						ultimoClic = tick;
 						ultimoClicInScatto = p.isSprinting();
-						asciaColpitoA = passo;
+						statoBersaglio.asciaColpitoA = passo;
 					} else if (!luiPara && passo > reazioneAscia + 2) {
-						ascia = -1; // l'ha abbassato da solo
+						statoBersaglio.ascia = -1; // l'ha abbassato da solo
 					}
-					if (ascia >= 0) return slotAscia;
-				} else if (passo - asciaColpitoA < ritornoSpada) {
+					if (statoBersaglio.ascia >= 0) return slotAscia;
+				} else if (passo - statoBersaglio.asciaColpitoA < ritornoSpada) {
 					return slotAscia;
 				} else {
-					ascia = -1;
+					statoBersaglio.ascia = -1;
 				}
 			}
 		}
@@ -612,7 +616,8 @@ public final class RegoleOttimali {
 		// --- Canna (distanza, mira, attese e ritorno alla spada estratti a caso per ogni lancio) ---
 		int slotCanna = trovaSlot(p, Oggetti.CANNA);
 		boolean inCombo = tickDaColpo < 12;
-		if (CANNA && reagito && canna < 0 && slotCanna >= 0 && slotArma >= 0 && !inCombo && tick >= prossimaCanna
+		if (CANNA && reagito && statoBersaglio.canna < 0 && slotCanna >= 0 && slotArma >= 0
+				&& !inCombo && tick >= prossimaCanna
 				&& Math.abs(dist - sogliaCanna) < FINESTRA_CANNA && Math.abs(erroreOriz) < erroreCanna
 				&& g.hurtTime == 0 && p.fishing == null) {
 			if (rnd.nextFloat() < PROB_SALTA_CANNA) {
@@ -620,22 +625,22 @@ public final class RegoleOttimali {
 				prossimaCanna = tick + 5 + rnd.nextInt(8);
 				nuovaCanna(rnd);
 			} else {
-				canna = 0;
-				presaA = -1;
+				statoBersaglio.canna = 0;
+				statoBersaglio.presaA = -1;
 				// errore: ogni tanto la lancia in ritardo
 				if (sbaglia(PROB_CANNA_TARDI, rnd)) ritardoLancio += 2 + rnd.nextInt(3);
 			}
 		}
-		if (canna >= 0) {
-			int fase = canna++;
+		if (statoBersaglio.canna >= 0) {
+			int fase = statoBersaglio.canna++;
 			boolean presa = fase > ritardoLancio
 					&& (g.hurtTime > 0 || (p.fishing != null && p.fishing.getHookedIn() != null));
-			if (presa && presaA < 0) presaA = fase;
+			if (presa && statoBersaglio.presaA < 0) statoBersaglio.presaA = fase;
 			boolean fine = dist < 2.6 || fase > ritardoLancio + attesaCanna || slotCanna < 0
 					|| (fase > ritardoLancio + 1 && p.fishing == null)
-					|| (presaA >= 0 && fase - presaA >= ritornoCanna);
+					|| (statoBersaglio.presaA >= 0 && fase - statoBersaglio.presaA >= ritornoCanna);
 			if (fine) {
-				canna = -1; // cambiare slot ritira l'amo
+				statoBersaglio.canna = -1; // cambiare slot ritira l'amo
 				nuovaCanna(rnd); // estrazioni nuove per il prossimo lancio (non a metà sequenza)
 			} else {
 				if (fase == ritardoLancio && p.fishing == null) {
@@ -645,6 +650,10 @@ public final class RegoleOttimali {
 				}
 				return slotCanna;
 			}
+		}
+		if (slotCannaRitiro >= 0) {
+			azione[Osservazione.CLIC_DESTRO] = 1;
+			return slotCannaRitiro;
 		}
 
 		// --- Clic con l'arma: solo se il mirino è sull'avversario e può essere colpito ---
@@ -657,14 +666,14 @@ public final class RegoleOttimali {
 			colpibile = !HIT_SELECT || g.hurtTime <= (tempoClassico ? 1 : hurtClic) || cadutaCritica;
 		} else if ((luiPara && Oggetti.categoria(p.getMainHandItem()) != Oggetti.ASCIA) || scudoTick >= 0 || g.hurtTime > 1) {
 			colpibile = false; // contro lo scudo serve l'ascia, non la spada; col mio scudo alzato non si attacca
-		} else if (hitSelectTra >= 0) {
+		} else if (statoBersaglio.hitSelectTra >= 0) {
 			// hit select: risponde subito al suo colpo, in scatto, appena può (dopo la reazione)
-			if (hitSelectTra > 0) {
-				hitSelectTra--;
+			if (statoBersaglio.hitSelectTra > 0) {
+				statoBersaglio.hitSelectTra--;
 				colpibile = false;
 			} else {
 				colpibile = carica >= 0.85;
-				if (colpibile || carica < 0.5) hitSelectTra = -1; // fatto, o troppo scarico: lascia stare
+				if (colpibile || carica < 0.5) statoBersaglio.hitSelectTra = -1; // fatto, o troppo scarico: lascia stare
 			}
 		} else if (critEff) {
 			boolean pronto = carica >= sogliaCarica;
@@ -679,7 +688,8 @@ public final class RegoleOttimali {
 				&& mc.gui.screen() == null && (miroLui || Math.abs(erroreOriz) < 35f);
 		if (reagito && (miroLui || puoSincronizzare) && colpibile && dist <= PORTATA && slotAttuale == slot) {
 			// ogni tanto aspetta un tick in più prima di cliccare (più il tempo di reazione, se acceso)
-			if (tempoClassico || (tickColpibile++ >= ritardoClic && !sbaglia(PROB_CLIC_MANCATO, rnd))) {
+			if (tempoClassico || (statoBersaglio.tickColpibile++ >= ritardoClic
+					&& !sbaglia(PROB_CLIC_MANCATO, rnd))) {
 				if (puoSincronizzare) {
 					ClicDuello.prenota(p, avversario, slot);
 				} else {
@@ -689,12 +699,12 @@ public final class RegoleOttimali {
 				}
 			}
 		} else {
-			tickColpibile = 0;
+			statoBersaglio.tickColpibile = 0;
 			// abitudine (1.8): clic in più mentre l'avversario è ancora invulnerabile (non fanno danno, non contano come colpi)
-			if (clicExtra > 0 && !moderno && miroLui && g.hurtTime > hurtClic && slotAttuale == slot
+			if (statoBersaglio.clicExtra > 0 && !moderno && miroLui && g.hurtTime > hurtClic && slotAttuale == slot
 					&& rnd.nextFloat() < 0.35f) {
 				azione[Osservazione.CLIC_SINISTRO] = 1;
-				clicExtra--;
+				statoBersaglio.clicExtra--;
 			}
 		}
 		return slot;

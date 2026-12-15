@@ -65,6 +65,7 @@ public final class ArenaDuelli implements FabricClientGameTest {
 		SelezioneBersagliTest.verifica();
 		MiraRavvicinataTest.verifica();
 		MiraStabileTest.verifica();
+		StatoBersaglioPvPTest.verifica();
 		DistanzaDuelloTest.verifica();
 		MiraAperturaTest.verifica();
 		String nomeConfronto = System.getProperty("autoattacco.arena.confronto", "");
