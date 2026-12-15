@@ -848,7 +848,7 @@ public final class BotNeurale {
 	private static final double[] gradiContinuiDaFare = new double[2], gradiContinuiFatti = new double[2];
 	private static final double[] residuoMira = new double[2];
 	private static double scalaMouse;
-	private static float frazioneRotazione;
+	private static final float[] frazioneRotazione = new float[2];
 	private static boolean rotazioneContinua, modalitaMouseInizializzata, smoothCameraPrima;
 
 	private static void preparaRotazione(double sensibilita, boolean smoothCamera, boolean mirinoPrimaPersona,
@@ -914,10 +914,13 @@ public final class BotNeurale {
 		float pitchPrima = campionatore == null ? 0f : p.getXRot();
 		if (!vuota) {
 			float t = mc.getDeltaTracker().getGameTimeDeltaPartialTick(true);
-			frazioneRotazione = Mth.clamp(t, frazioneRotazione, 1f);
-			if (rotazioneContinua) applicaContinua(p, frazioneRotazione);
-			else applicaParziale(p, Math.round(passiDaFare[0] * frazioneRotazione),
-					Math.round(passiDaFare[1] * frazioneRotazione));
+			float frazioneYaw = frazioneRotazione[0] = Mth.clamp(
+					reteMira == null ? t : reteMira.frazioneFotogrammi(0, t), frazioneRotazione[0], 1f);
+			float frazionePitch = frazioneRotazione[1] = Mth.clamp(
+					reteMira == null ? t : reteMira.frazioneFotogrammi(1, t), frazioneRotazione[1], 1f);
+			if (rotazioneContinua) applicaContinua(p, frazioneYaw, frazionePitch);
+			else applicaParziale(p, Math.round(passiDaFare[0] * frazioneYaw),
+					Math.round(passiDaFare[1] * frazionePitch));
 		}
 		if (campionatore != null) {
 			campionatore.campiona(Mth.wrapDegrees(p.getYRot() - yawPrima), p.getXRot() - pitchPrima);
@@ -928,7 +931,7 @@ public final class BotNeurale {
 	private static void completaRotazione(Minecraft mc) {
 		LocalPlayer p = mc.player;
 		if (p != null) {
-			if (rotazioneContinua) applicaContinua(p, 1f);
+			if (rotazioneContinua) applicaContinua(p, 1f, 1f);
 			else applicaParziale(p, passiDaFare[0], passiDaFare[1]);
 		}
 		azzeraRotazione();
@@ -940,7 +943,7 @@ public final class BotNeurale {
 		gradiContinuiDaFare[0] = gradiContinuiDaFare[1] = 0;
 		gradiContinuiFatti[0] = gradiContinuiFatti[1] = 0;
 		rotazioneContinua = false;
-		frazioneRotazione = 0f;
+		frazioneRotazione[0] = frazioneRotazione[1] = 0f;
 	}
 
 	private static void azzeraResiduoMira() {
@@ -963,10 +966,10 @@ public final class BotNeurale {
 		passiFatti[1] = pitch;
 	}
 
-	private static void applicaContinua(LocalPlayer p, float frazione) {
-		double yaw = gradiContinuiDaFare[0] * frazione;
+	private static void applicaContinua(LocalPlayer p, float frazioneYaw, float frazionePitch) {
+		double yaw = gradiContinuiDaFare[0] * frazioneYaw;
 		double dYaw = yaw - gradiContinuiFatti[0];
-		double pitch = gradiContinuiDaFare[1] * frazione;
+		double pitch = gradiContinuiDaFare[1] * frazionePitch;
 		double dPitch = pitch - gradiContinuiFatti[1];
 		if (dYaw != 0 || dPitch != 0) {
 			float yawPrima = p.getYRot(), pitchPrima = p.getXRot();

@@ -79,6 +79,11 @@ Puoi allenare anche la rete dedicata alla mira, da mettere accanto a `modello.js
 python allena_mira.py --dati "PERCORSO/.minecraft/autoattacco/dati" --uscita "PERCORSO/.minecraft/autoattacco/mira.json"
 ```
 
+Se le registrazioni includono i CSV in `dati/fotogrammi/`, l'allenamento salva anche una curva temporale
+per yaw e pitch: il bot distribuisce i passi del mouse nei fotogrammi seguendo il tuo ritmo in
+combattimento. Servono almeno 20 tick con movimento per asse; per le sessioni vecchie o con meno
+campioni resta la distribuzione lineare.
+
 Alla fine vedi:
 - quanto spesso fai ogni azione vs quanto la sceglie la rete;
 - CPS medi in combattimento, colpi a segno, cambi di slot al minuto;

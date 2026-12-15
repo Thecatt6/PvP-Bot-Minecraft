@@ -13,6 +13,8 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
+import net.minecraft.util.Mth;
+
 /**
  * Rete solo mira (mira.json, allenata da allena_mira.py): impara SOLO come muovi il mouse.
  *
@@ -28,6 +30,7 @@ import com.google.gson.JsonParser;
 public final class ReteMira {
 	/** Ingressi calcolati: dove sta il mirino sul corpo del bersaglio (stessa formula di mira_comune.derivati). */
 	public static final List<String> DERIVATI = List.of("altezza_mirino", "lato_mirino", "dentro_hitbox", "moto_oriz", "moto_vert");
+	private static final int PUNTI_PROFILO_FOTOGRAMMI = 17;
 	private static final int I_BERSAGLIO = Arrays.asList(Osservazione.NOMI).indexOf("bersaglio_presente");
 	private static final int I_PRIMA_O = Arrays.asList(Osservazione.NOMI).indexOf("prima1_gira_orizzontale");
 	private static final int I_PRIMA_V = Arrays.asList(Osservazione.NOMI).indexOf("prima1_gira_verticale");
@@ -39,6 +42,7 @@ public final class ReteMira {
 	private final float[] media, dev;
 	private final int k;
 	private final float rotazioneMax, temperaturaPesi, temperaturaDev, spostamentoFermo;
+	private final float[][] profiloFotogrammi = new float[2][];
 	private final ReteNeurale.Gru gru;
 
 	private ReteMira(JsonObject j) {
@@ -70,6 +74,11 @@ public final class ReteMira {
 		temperaturaPesi = j.has("temperatura_pesi") ? j.get("temperatura_pesi").getAsFloat() : 1f;
 		temperaturaDev = j.has("temperatura_dev") ? j.get("temperatura_dev").getAsFloat() : 1f;
 		spostamentoFermo = j.has("spostamento_fermo") ? j.get("spostamento_fermo").getAsFloat() : 0f;
+		if (j.has("profilo_fotogrammi")) {
+			JsonObject profilo = j.getAsJsonObject("profilo_fotogrammi");
+			profiloFotogrammi[0] = leggiProfiloFotogrammi(profilo, "yaw");
+			profiloFotogrammi[1] = leggiProfiloFotogrammi(profilo, "pitch");
+		}
 		gru = new ReteNeurale.Gru(j.getAsJsonObject("gru"));
 		// Prova: i primi tick di una partita con le uscite calcolate da PyTorch. Se non vengono uguali i pesi sono
 		// stati letti male: meglio non usarla che mirare a caso.
@@ -116,6 +125,33 @@ public final class ReteMira {
 		try (Reader r = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
 			return new ReteMira(JsonParser.parseReader(r).getAsJsonObject());
 		}
+	}
+
+	/** Frazione della rotazione già avvenuta al tempo {@code t}; senza dati umani usa la curva lineare. */
+	public float frazioneFotogrammi(int asse, float t) {
+		float[] profilo = profiloFotogrammi[asse];
+		if (profilo == null) return t;
+		double posizione = Mth.clamp(t, 0f, 1f) * (profilo.length - 1);
+		int prima = (int) posizione;
+		if (prima >= profilo.length - 1) return profilo[profilo.length - 1];
+		return Mth.lerp((float) (posizione - prima), profilo[prima], profilo[prima + 1]);
+	}
+
+	private static float[] leggiProfiloFotogrammi(JsonObject profilo, String asse) {
+		if (!profilo.has(asse)) return null;
+		float[] valori = vettore(profilo.getAsJsonArray(asse));
+		if (valori.length != PUNTI_PROFILO_FOTOGRAMMI || Math.abs(valori[0]) > 0.001f
+				|| Math.abs(valori[valori.length - 1] - 1f) > 0.001f) {
+			throw new IllegalArgumentException("profilo fotogrammi " + asse + " non valido");
+		}
+		float prima = 0f;
+		for (float valore : valori) {
+			if (!Float.isFinite(valore) || valore < prima || valore < 0f || valore > 1f) {
+				throw new IllegalArgumentException("profilo fotogrammi " + asse + " non monotono");
+			}
+			prima = valore;
+		}
+		return valori;
 	}
 
 	/** Svuota la memoria (accensione, morte). */
