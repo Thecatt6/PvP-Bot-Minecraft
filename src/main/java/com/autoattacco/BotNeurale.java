@@ -584,7 +584,8 @@ public final class BotNeurale {
 			if (giro[0] == 0f) residuoMira[0] = 0;
 			if (giro[1] == 0f) residuoMira[1] = 0;
 		}
-		if (ottimali && (fonteMira.startsWith("rete") || fonteMira.startsWith("mira"))
+		// In apertura la correzione può essere più ampia di quella di contatto; non deve sovrascriverla.
+		if (mobAContatto == null && ottimali && (fonteMira.startsWith("rete") || fonteMira.startsWith("mira"))
 				&& RegoleOttimali.miraApertura(bersaglioMira) && Oggetti.daMischia(p.getMainHandItem())
 				&& MiraApertura.correggi(p.getEyePosition(), bersaglioMira.getBoundingBox(),
 						p.entityInteractionRange(), p.getYRot(), p.getXRot(), giro)) {
