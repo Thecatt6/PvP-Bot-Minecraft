@@ -8,6 +8,9 @@ import java.util.List;
 import java.util.Random;
 import java.util.concurrent.ThreadLocalRandom;
 
+import com.autoattacco.mixin.MouseHandlerAccessor;
+import com.autoattacco.mixin.SmoothDoubleAccessor;
+
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 
 import net.minecraft.client.KeyMapping;
@@ -844,12 +847,14 @@ public final class BotNeurale {
 	// ===== Rotazione fluida =====
 	/** Conteggi interi di movimento {yaw, pitch}, previsti e già applicati nel tick. */
 	private static final int[] passiDaFare = new int[2], passiFatti = new int[2];
-	/** Delta continui per smoothCamera, che usa valori frazionari invece dei passi del mouse. */
+	/** Delta continui pianificati per Smooth Camera, che filtra i movimenti nel MouseHandler vanilla. */
 	private static final double[] gradiContinuiDaFare = new double[2], gradiContinuiFatti = new double[2];
+	private static final double[] deltaSmoothCameraPendente = new double[2];
 	private static final double[] residuoMira = new double[2];
 	private static double scalaMouse;
 	private static final float[] frazioneRotazione = new float[2];
-	private static boolean rotazioneContinua, modalitaMouseInizializzata, smoothCameraPrima;
+	private static boolean rotazioneContinua, rotazioneContinuaNelMouse, deltaSmoothCameraDaApplicare;
+	private static boolean modalitaMouseInizializzata, smoothCameraPrima;
 
 	private static void preparaRotazione(double sensibilita, boolean smoothCamera, boolean mirinoPrimaPersona,
 	                                     float pitch, float[] giro) {
@@ -898,17 +903,16 @@ public final class BotNeurale {
 		}
 	}
 
-	/**
-	 * Chiamata a ogni fotogramma. Normalmente applica passi interi del mouse; con smoothCamera distribuisce
-	 * il delta continuo, che non ha un GCD costante.
-	 */
-	public static void rotazioneFotogramma(Minecraft mc) {
+	/** Chiamata prima di MouseHandler: programma i delta a passi interi o li accoda al filtro vanilla. */
+	public static void rotazioneFotogramma(Minecraft mc, boolean mouseAfferrato) {
 		LocalPlayer p = mc.player;
 		boolean vuota = rotazioneContinua
 				? gradiContinuiDaFare[0] == 0 && gradiContinuiDaFare[1] == 0
 				: passiDaFare[0] == 0 && passiDaFare[1] == 0;
 		if (!attivo || presoIo || p == null || !p.isAlive()) return;
 		if (mc.gui.screen() != null && !giocaConMenu(mc)) return;
+		boolean usaFiltroMouse = rotazioneContinua && mouseAfferrato;
+		if (usaFiltroMouse) rotazioneContinuaNelMouse = true;
 		CampionatoreRotazioneFrame campionatore = campionatoreRotazioneFrame;
 		float yawPrima = campionatore == null ? 0f : p.getYRot();
 		float pitchPrima = campionatore == null ? 0f : p.getXRot();
@@ -923,11 +927,17 @@ public final class BotNeurale {
 			float frazionePitch = frazioneRotazione[1] = Mth.clamp(
 					reteMira == null ? t : reteMira.frazioneFotogrammi(1, t, smoothCamera),
 					frazioneRotazione[1], 1f);
-			if (rotazioneContinua) applicaContinua(p, frazioneYaw, frazionePitch);
+			if (rotazioneContinua && usaFiltroMouse) {
+				deltaSmoothCameraPendente[0] += gradiContinuiDaFare[0] * frazioneYaw - gradiContinuiFatti[0];
+				deltaSmoothCameraPendente[1] += gradiContinuiDaFare[1] * frazionePitch - gradiContinuiFatti[1];
+				gradiContinuiFatti[0] = gradiContinuiDaFare[0] * frazioneYaw;
+				gradiContinuiFatti[1] = gradiContinuiDaFare[1] * frazionePitch;
+				deltaSmoothCameraDaApplicare = true;
+			} else if (rotazioneContinua) applicaContinua(p, frazioneYaw, frazionePitch);
 			else applicaParziale(p, Math.round(passiDaFare[0] * frazioneYaw),
 					Math.round(passiDaFare[1] * frazionePitch));
 		}
-		if (campionatore != null) {
+		if (campionatore != null && !usaFiltroMouse) {
 			campionatore.campiona(Mth.wrapDegrees(p.getYRot() - yawPrima), p.getXRot() - pitchPrima);
 		}
 	}
@@ -936,19 +946,99 @@ public final class BotNeurale {
 	private static void completaRotazione(Minecraft mc) {
 		LocalPlayer p = mc.player;
 		if (p != null) {
-			if (rotazioneContinua) applicaContinua(p, 1f, 1f);
+			if (rotazioneContinua && rotazioneContinuaNelMouse) {
+				deltaSmoothCameraPendente[0] += gradiContinuiDaFare[0] - gradiContinuiFatti[0];
+				deltaSmoothCameraPendente[1] += gradiContinuiDaFare[1] - gradiContinuiFatti[1];
+				deltaSmoothCameraDaApplicare = true;
+			} else if (rotazioneContinua) applicaContinua(p, 1f, 1f);
 			else applicaParziale(p, passiDaFare[0], passiDaFare[1]);
 		}
-		azzeraRotazione();
+		azzeraRotazione(false);
 	}
 
 	private static void azzeraRotazione() {
+		azzeraRotazione(true);
+	}
+
+	private static void azzeraRotazione(boolean svuotaDeltaSmoothCamera) {
 		passiDaFare[0] = passiDaFare[1] = 0;
 		passiFatti[0] = passiFatti[1] = 0;
 		gradiContinuiDaFare[0] = gradiContinuiDaFare[1] = 0;
 		gradiContinuiFatti[0] = gradiContinuiFatti[1] = 0;
 		rotazioneContinua = false;
+		rotazioneContinuaNelMouse = false;
+		if (svuotaDeltaSmoothCamera) {
+			deltaSmoothCameraPendente[0] = deltaSmoothCameraPendente[1] = 0;
+			deltaSmoothCameraDaApplicare = false;
+		}
 		frazioneRotazione[0] = frazioneRotazione[1] = 0f;
+	}
+
+	/** Aggiunge al delta reale il movimento del bot, così MouseHandler lo passa dal proprio SmoothDouble. */
+	public static void aggiungiDeltaSmoothCamera(MouseHandlerAccessor mouse, Minecraft mc, double deltaTempo) {
+		if (!attivo || presoIo || !deltaSmoothCameraDaApplicare) {
+			deltaSmoothCameraPendente[0] = deltaSmoothCameraPendente[1] = 0;
+			deltaSmoothCameraDaApplicare = false;
+			return;
+		}
+		if (!mc.options.smoothCamera) {
+			LocalPlayer p = mc.player;
+			if (p != null && p.isAlive()) {
+				p.turn(deltaSmoothCameraPendente[0] / 0.15D, deltaSmoothCameraPendente[1] / 0.15D);
+			}
+			deltaSmoothCameraPendente[0] = deltaSmoothCameraPendente[1] = 0;
+			deltaSmoothCameraDaApplicare = false;
+			return;
+		}
+		if ((deltaSmoothCameraPendente[0] == 0 && deltaSmoothCameraPendente[1] == 0)
+				|| !Double.isFinite(scalaMouse) || scalaMouse <= 0) {
+			deltaSmoothCameraPendente[0] = deltaSmoothCameraPendente[1] = 0;
+			deltaSmoothCameraDaApplicare = false;
+			return;
+		}
+		double tempo = deltaTempo * scalaMouse;
+		if (!Double.isFinite(tempo) || tempo <= 0) return; // SmoothDouble non applica rotazione con dt nullo
+
+		RotazioneMouse.StatoSmooth statoX = statoSmooth(mouse.autoattacco$getSmoothTurnX());
+		RotazioneMouse.StatoSmooth statoY = statoSmooth(mouse.autoattacco$getSmoothTurnY());
+		double deltaFisicoX = RotazioneMouse.filtraSmooth(statoX,
+				mouse.autoattacco$getAccumulatedDX() * scalaMouse, tempo).delta();
+		double deltaFisicoY = RotazioneMouse.filtraSmooth(statoY,
+				mouse.autoattacco$getAccumulatedDY() * scalaMouse, tempo).delta();
+		boolean invertiX = mc.options.invertMouseX().get();
+		boolean invertiY = mc.options.invertMouseY().get();
+		double segnoX = invertiX ? -1 : 1;
+		double segnoY = invertiY ? -1 : 1;
+		double deltaBotY = deltaSmoothCameraPendente[1];
+		LocalPlayer p = mc.player;
+		if (p != null && p.isAlive()) {
+			double pitchFisico = deltaFisicoY * 0.15F * segnoY;
+			deltaBotY = Mth.clamp(pitchFisico + deltaBotY, -90.0 - p.getXRot(), 90.0 - p.getXRot())
+					- pitchFisico;
+		}
+		double deltaUscitaX = deltaFisicoX + deltaSmoothCameraPendente[0] / (0.15F * segnoX);
+		double deltaUscitaY = deltaFisicoY + deltaBotY / (0.15F * segnoY);
+		double ingressoX = RotazioneMouse.ingressoPerDeltaSmooth(statoX, deltaUscitaX, tempo);
+		double ingressoY = RotazioneMouse.ingressoPerDeltaSmooth(statoY, deltaUscitaY, tempo);
+		if (!Double.isFinite(ingressoX) || !Double.isFinite(ingressoY)) return;
+		mouse.autoattacco$setAccumulatedDX(ingressoX / scalaMouse);
+		mouse.autoattacco$setAccumulatedDY(ingressoY / scalaMouse);
+		deltaSmoothCameraPendente[0] = deltaSmoothCameraPendente[1] = 0;
+		deltaSmoothCameraDaApplicare = false;
+	}
+
+	private static RotazioneMouse.StatoSmooth statoSmooth(net.minecraft.util.SmoothDouble filtro) {
+		SmoothDoubleAccessor accessor = (SmoothDoubleAccessor) (Object) filtro;
+		return new RotazioneMouse.StatoSmooth(accessor.autoattacco$getTargetValue(),
+				accessor.autoattacco$getRemainingValue(), accessor.autoattacco$getLastAmount());
+	}
+
+	public static boolean campionatoreRotazioneAttivo() {
+		return campionatoreRotazioneFrame != null;
+	}
+
+	public static void campionaRotazioneFotogramma(float yaw, float pitch) {
+		if (campionatoreRotazioneFrame != null) campionatoreRotazioneFrame.campiona(yaw, pitch);
 	}
 
 	private static void azzeraResiduoMira() {

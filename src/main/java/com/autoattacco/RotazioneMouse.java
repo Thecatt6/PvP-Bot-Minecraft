@@ -19,6 +19,31 @@ final class RotazioneMouse {
 		return (float) (passi * fattore) * 0.15F;
 	}
 
+	/** Stato minimo del filtro SmoothDouble, letto dal MouseHandler vanilla. */
+	record StatoSmooth(double targetValue, double remainingValue, double lastAmount) {}
+	record PassoSmooth(StatoSmooth stato, double delta) {}
+
+	/** Replica un singolo passo di SmoothDouble per prevedere il movimento manuale prima di sommare il bot. */
+	static PassoSmooth filtraSmooth(StatoSmooth stato, double ingresso, double tempo) {
+		double targetValue = stato.targetValue() + ingresso;
+		double delta = targetValue - stato.remainingValue();
+		double candidato = Mth.lerp(0.5, stato.lastAmount(), delta);
+		double segno = Math.signum(delta);
+		if (segno * delta > segno * stato.lastAmount()) delta = candidato;
+		return new PassoSmooth(new StatoSmooth(targetValue,
+				stato.remainingValue() + delta * tempo, candidato), delta * tempo);
+	}
+
+	/** Incremento target che fa restituire a SmoothDouble il delta richiesto in questo fotogramma. */
+	static double ingressoPerDeltaSmooth(StatoSmooth stato, double delta, double tempo) {
+		if (!Double.isFinite(delta) || !Double.isFinite(tempo) || tempo <= 0) return Double.NaN;
+		double richiesto = delta / tempo;
+		double segno = Math.signum(richiesto);
+		double residuo = segno * richiesto > segno * stato.lastAmount()
+				? 2 * richiesto - stato.lastAmount() : richiesto;
+		return stato.remainingValue() + residuo - stato.targetValue();
+	}
+
 	static Passi quantizza(float gradi, float passo, double residuo) {
 		if (!Float.isFinite(gradi) || !Float.isFinite(passo) || passo <= 0f) return new Passi(0, 0);
 		double richiesti = gradi / (double) passo + residuo;

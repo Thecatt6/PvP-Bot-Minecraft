@@ -31,6 +31,7 @@ Il progetto è per **Minecraft 26.3**. Per 26.1/26.2 cambia `minecraft_version` 
 
 Premi **J**, gioca, premi **J** di nuovo. I file vanno in `.minecraft/autoattacco/dati/`
 e restano solo sul tuo PC. Menu aperti, morte e modalità spettatore non vengono registrati.
+I tick controllati dal bot sono esclusi da `dati`; con **G** registri invece le tue correzioni manuali.
 
 **Cosa viene registrato, 20 volte al secondo:**
 - tasti: WASD, salto, scatto, accovacciarsi;
@@ -212,8 +213,9 @@ lanci o spleef; nel diario quei tick hanno `fonte_mira` con "+correzione". Il di
 
 Il **GCD fix** converte yaw e pitch in passi interi del mouse secondo la sensibilità di Minecraft.
 Anche con la rotazione fluida ogni fotogramma applica passi interi. Le correzioni inferiori a un passo
-si accumulano tra i tick. Fa eccezione **Smooth Camera**: Minecraft filtra delta frazionari, quindi il bot
-applica una rotazione continua; quando usi un mirino in prima persona applica il GCD ridotto previsto dal gioco.
+si accumulano tra i tick. Con **Smooth Camera** i delta del bot passano nel filtro `SmoothDouble` di Minecraft,
+insieme all'eventuale movimento manuale; il bot compensa il filtro per conservare la curva temporale pianificata.
+Senza Smooth Camera, quando usi un mirino in prima persona applica il GCD ridotto previsto dal gioco.
 A contatto con il mob bersaglio, il bot tiene la direzione se il raggio del
 mirino attraversa la hitbox. Se la perde, corregge verso un punto vicino al mirino dentro la hitbox.
 Una sovrapposizione laterale dei corpi non blocca il riaggancio; lo yaw resta fermo solo quando gli occhi

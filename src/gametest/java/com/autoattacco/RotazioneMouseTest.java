@@ -1,12 +1,14 @@
 package com.autoattacco;
 
+import net.minecraft.util.SmoothDouble;
+
 /** Controlla la quantizzazione e i due percorsi speciali di MouseHandler 26.3. */
 public final class RotazioneMouseTest {
 	private RotazioneMouseTest() {}
 
 	public static void main(String[] args) {
 		verifica();
-		System.out.println("GCD mira: sensibilità, mirino, residui e pitch verificati.");
+		System.out.println("GCD mira: sensibilità, mirino, residui, Smooth Camera e pitch verificati.");
 	}
 
 	static void verifica() {
@@ -37,6 +39,8 @@ public final class RotazioneMouseTest {
 					"La quantizzazione perde o aggiunge rotazione a sensibilita " + sensibilita + ".");
 		}
 
+		verificaFiltroSmoothCamera();
+
 		float passo = RotazioneMouse.angolo(1, RotazioneMouse.prepara(0.5, false, false).fattore());
 		richiedi(RotazioneMouse.limitaPassiPitch(89.9f, 1, passo,
 				RotazioneMouse.prepara(0.5, false, false).fattore()) == 0,
@@ -46,6 +50,32 @@ public final class RotazioneMouseTest {
 				"Il pitch quantizzato non rientra dal limite superiore.");
 		richiedi(vicino(RotazioneMouse.limitaPitchContinuo(89.9f, 5f), 0.1),
 				"Il pitch continuo supera il limite superiore.");
+	}
+
+	private static void verificaFiltroSmoothCamera() {
+		double fattore = RotazioneMouse.prepara(0.5, true, false).fattore();
+		SmoothDouble filtro = new SmoothDouble();
+		RotazioneMouse.StatoSmooth stato = new RotazioneMouse.StatoSmooth(0, 0, 0);
+		double tempo = fattore / 60.0;
+		double[] mano = {0.4, -0.2, 0, 0.7, -0.5, 0};
+		double[] bot = {1.5, 0.8, -0.4, -2.0, 0.3, 0};
+		for (int frame = 0; frame < bot.length; frame++) {
+			boolean inverti = frame % 2 == 1;
+			double segno = inverti ? -1 : 1;
+			RotazioneMouse.PassoSmooth previsioneMano = RotazioneMouse.filtraSmooth(stato,
+					mano[frame] * fattore, tempo);
+			double richiestoFiltro = previsioneMano.delta() + bot[frame] / (0.15F * segno);
+			double ingresso = RotazioneMouse.ingressoPerDeltaSmooth(stato, richiestoFiltro, tempo);
+			double inputMouse = ingresso / fattore;
+			double reale = filtro.getNewDeltaValue(inputMouse * fattore, tempo);
+			RotazioneMouse.PassoSmooth passo = RotazioneMouse.filtraSmooth(stato, inputMouse * fattore, tempo);
+			double movimentoCamera = reale * 0.15F * segno;
+			double atteso = previsioneMano.delta() * 0.15F * segno + bot[frame];
+			richiedi(vicino(reale, richiestoFiltro) && vicino(reale, passo.delta())
+					&& vicino(movimentoCamera, atteso),
+				"Smooth Camera non conserva mira e input manuale al fotogramma " + frame + ".");
+			stato = passo.stato();
+		}
 	}
 
 	private static boolean vicino(double a, double b) {

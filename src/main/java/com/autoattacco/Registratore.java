@@ -149,6 +149,16 @@ public final class Registratore {
 
 	public static void tick(Minecraft mc) {
 		LocalPlayer p = mc.player;
+		if (BotNeurale.attivo() && !BotNeurale.presoIo()) {
+			// I movimenti automatici vanno in dati_bot, non nelle registrazioni usate per imitare la mano.
+			osservazionePrima = null;
+			memoria.azzera();
+			azzeraEventi();
+			tickArcoPrima = 0;
+			inInventario = false;
+			intervalli.setLength(0);
+			return;
+		}
 
 		// Inventario aperto: segna l'apertura come azione, poi conta le zuppe che porti nella hotbar
 		boolean inventarioAperto = mc.gui.screen() instanceof InventoryScreen;

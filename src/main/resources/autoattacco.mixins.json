@@ -6,7 +6,9 @@
 		"GuiMixin",
 		"KeyMappingAccessor",
 		"MinecraftMixin",
-		"MouseHandlerMixin"
+		"MouseHandlerAccessor",
+		"MouseHandlerMixin",
+		"SmoothDoubleAccessor"
 	],
 	"injectors": {
 		"defaultRequire": 1

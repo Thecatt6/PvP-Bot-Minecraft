@@ -24,20 +24,48 @@ public abstract class MouseHandlerMixin {
 	@Unique private float autoattacco$pitchPrima;
 	@Unique private boolean autoattacco$registraFotogramma;
 	@Unique private boolean autoattacco$smoothCamera;
+	@Unique private float autoattacco$yawPrimaFiltro;
+	@Unique private float autoattacco$pitchPrimaFiltro;
+	@Unique private boolean autoattacco$campionaFiltro;
 
 	@Inject(method = "handleAccumulatedMovement", at = @At("HEAD"))
 	private void autoattacco$rotazioneFluida(CallbackInfo ci) {
 		Minecraft mc = Minecraft.getInstance();
 		autoattacco$registraFotogramma = false;
-		BotNeurale.rotazioneFotogramma(mc);
+		BotNeurale.rotazioneFotogramma(mc, ((MouseHandler) (Object) this).isMouseGrabbed());
 
 		LocalPlayer player = mc.player;
-		if (!Registratore.attivo() || player == null || !player.isAlive() || player.isSpectator()
+		// Non registrare la mira prodotta dal bot come se fosse movimento manuale. Le correzioni G restano registrabili.
+		if (!Registratore.attivo() || (BotNeurale.attivo() && !BotNeurale.presoIo())
+				|| player == null || !player.isAlive() || player.isSpectator()
 				|| mc.gui.screen() != null) return;
 		autoattacco$yawPrima = player.getYRot();
 		autoattacco$pitchPrima = player.getXRot();
 		autoattacco$smoothCamera = mc.options.smoothCamera;
 		autoattacco$registraFotogramma = true;
+	}
+
+	@Inject(method = "turnPlayer", at = @At("HEAD"))
+	private void autoattacco$usaFiltroSmoothCamera(double deltaTempo, CallbackInfo ci) {
+		Minecraft mc = Minecraft.getInstance();
+		LocalPlayer player = mc.player;
+		autoattacco$campionaFiltro = mc.options.smoothCamera && player != null
+				&& BotNeurale.campionatoreRotazioneAttivo();
+		if (autoattacco$campionaFiltro) {
+			autoattacco$yawPrimaFiltro = player.getYRot();
+			autoattacco$pitchPrimaFiltro = player.getXRot();
+		}
+		BotNeurale.aggiungiDeltaSmoothCamera((MouseHandlerAccessor) (Object) this, mc, deltaTempo);
+	}
+
+	@Inject(method = "turnPlayer", at = @At("RETURN"))
+	private void autoattacco$campionaFiltroSmoothCamera(double deltaTempo, CallbackInfo ci) {
+		if (!autoattacco$campionaFiltro) return;
+		autoattacco$campionaFiltro = false;
+		LocalPlayer player = Minecraft.getInstance().player;
+		if (player == null) return;
+		BotNeurale.campionaRotazioneFotogramma(Mth.wrapDegrees(player.getYRot() - autoattacco$yawPrimaFiltro),
+				player.getXRot() - autoattacco$pitchPrimaFiltro);
 	}
 
 	@Inject(method = "handleAccumulatedMovement", at = @At("RETURN"))
