@@ -568,7 +568,7 @@ public final class BotNeurale {
 			EffettiBot.bersaglio(regole ? bersaglioMira : null, null, p.tickCount);
 		}
 		if (mobAContatto != null) {
-			MiraRavvicinata.correggi(p.getEyePosition(), p.getViewVector(1f), p.entityInteractionRange(),
+			MiraRavvicinata.correggi(p.getBoundingBox(), p.getEyePosition(), p.getViewVector(1f), p.entityInteractionRange(),
 					mobAContatto.getBoundingBox(), p.getYRot(), p.getXRot(), giro);
 			if (giro[0] == 0f) residuoMira[0] = 0;
 			if (giro[1] == 0f) residuoMira[1] = 0;
@@ -600,7 +600,9 @@ public final class BotNeurale {
 			giro[0] = MiraStabile.limitaAccelerazione(giro[0], giroPrecedenteMira[0], 14f);
 			giro[1] = MiraStabile.limitaAccelerazione(giro[1], giroPrecedenteMira[1], 6f);
 		}
-		preparaRotazione(mc.options.sensitivity().get(), p.getXRot(), giro);
+		boolean smoothCamera = mc.options.smoothCamera;
+		boolean mirinoPrimaPersona = !smoothCamera && mc.options.getCameraType().isFirstPerson() && p.isScoping();
+		preparaRotazione(mc.options.sensitivity().get(), smoothCamera, mirinoPrimaPersona, p.getXRot(), giro);
 		giroPrecedenteMira[0] = miraDellaRete ? giro[0] : 0f;
 		giroPrecedenteMira[1] = miraDellaRete ? giro[1] : 0f;
 		storiaOriz[posStoria] = giro[0];
@@ -828,69 +830,94 @@ public final class BotNeurale {
 	// ===== Rotazione fluida =====
 	/** Conteggi interi di movimento {yaw, pitch}, previsti e già applicati nel tick. */
 	private static final int[] passiDaFare = new int[2], passiFatti = new int[2];
+	/** Delta continui per smoothCamera, che usa valori frazionari invece dei passi del mouse. */
+	private static final double[] gradiContinuiDaFare = new double[2], gradiContinuiFatti = new double[2];
 	private static final double[] residuoMira = new double[2];
 	private static double scalaMouse;
 	private static float frazioneRotazione;
+	private static boolean rotazioneContinua, modalitaMouseInizializzata, smoothCameraPrima;
 
-	private static void preparaRotazione(double sensibilita, float pitch, float[] giro) {
-		// Stesse costanti e ordine di calcolo di MouseHandler e LocalPlayer.turn.
-		double f = sensibilita * 0.6F + 0.2F;
-		double scala = f * f * f * 8.0;
-		if (scala != scalaMouse) azzeraResiduoMira();
+	private static void preparaRotazione(double sensibilita, boolean smoothCamera, boolean mirinoPrimaPersona,
+	                                     float pitch, float[] giro) {
+		// MouseHandler usa s^3*8 normalmente, s^3 col mirino in prima persona, e delta continui con smoothCamera.
+		RotazioneMouse.Preparazione preparazione = RotazioneMouse.prepara(sensibilita, smoothCamera, mirinoPrimaPersona);
+		double scala = preparazione.fattore();
+		if (scala != scalaMouse || !modalitaMouseInizializzata || preparazione.continua() != smoothCameraPrima) azzeraResiduoMira();
 		scalaMouse = scala;
-		float passo = angoloDaPassi(1);
+		smoothCameraPrima = preparazione.continua();
+		modalitaMouseInizializzata = true;
+		rotazioneContinua = preparazione.continua();
+		if (rotazioneContinua) {
+			passiDaFare[0] = passiDaFare[1] = 0;
+			passiFatti[0] = passiFatti[1] = 0;
+			for (int asse = 0; asse < 2; asse++) {
+				if (!Float.isFinite(giro[asse])) giro[asse] = 0f;
+				if (asse == 1) giro[asse] = RotazioneMouse.limitaPitchContinuo(pitch, giro[asse]);
+				gradiContinuiDaFare[asse] = giro[asse];
+				gradiContinuiFatti[asse] = 0;
+			}
+			return;
+		}
+		gradiContinuiDaFare[0] = gradiContinuiDaFare[1] = 0;
+		gradiContinuiFatti[0] = gradiContinuiFatti[1] = 0;
+		float passo = RotazioneMouse.angolo(1, scalaMouse);
 		for (int asse = 0; asse < 2; asse++) {
 			if (!Float.isFinite(giro[asse]) || !Float.isFinite(passo) || passo <= 0f) {
 				giro[asse] = 0f;
 				residuoMira[asse] = 0;
+				passiDaFare[asse] = 0;
 				continue;
 			}
-			if (giro[asse] == 0f) continue;
+			if (giro[asse] == 0f) {
+				passiDaFare[asse] = 0;
+				continue;
+			}
 
 			// Conserva la frazione di passo, così le correzioni fini non si perdono.
-			double richiesti = giro[asse] / (double) passo + residuoMira[asse];
-			int interi = (int) Math.copySign(Math.round(Math.abs(richiesti)), richiesti);
-			int applicabili = asse == 1 ? limitaPassiPitch(pitch, interi, passo) : interi;
-			residuoMira[asse] = interi == applicabili ? richiesti - interi : 0;
+			RotazioneMouse.Passi quantizzati = RotazioneMouse.quantizza(giro[asse], passo, residuoMira[asse]);
+			int interi = quantizzati.interi();
+			int applicabili = asse == 1
+					? RotazioneMouse.limitaPassiPitch(pitch, interi, passo, scalaMouse) : interi;
+			residuoMira[asse] = interi == applicabili ? quantizzati.residuo() : 0;
 			passiDaFare[asse] = applicabili;
-			giro[asse] = angoloDaPassi(applicabili);
+			giro[asse] = RotazioneMouse.angolo(applicabili, scalaMouse);
 		}
 	}
 
-	private static float angoloDaPassi(int passi) {
-		return (float) (passi * scalaMouse) * 0.15F;
-	}
-
-	private static int limitaPassiPitch(float pitch, int passi, float passo) {
-		if (passi == 0 || Math.abs(pitch + angoloDaPassi(passi)) <= 90f) return passi;
-		double spazio = passi > 0 ? 90.0 - pitch : 90.0 + pitch;
-		int massimo = Math.max(0, (int) Math.floor(spazio / passo));
-		return passi > 0 ? massimo : -massimo;
-	}
-
 	/**
-	 * Chiamata a ogni fotogramma (mixin su MouseHandler.handleAccumulatedMovement, dove il gioco gira la
-	 * visuale con il mouse vero): applica solo i passi interi maturati fino a questo fotogramma.
+	 * Chiamata a ogni fotogramma. Normalmente applica passi interi del mouse; con smoothCamera distribuisce
+	 * il delta continuo, che non ha un GCD costante.
 	 */
 	public static void rotazioneFotogramma(Minecraft mc) {
 		LocalPlayer p = mc.player;
-		if (!attivo || presoIo || p == null || !p.isAlive() || (passiDaFare[0] == 0 && passiDaFare[1] == 0)) return;
+		boolean vuota = rotazioneContinua
+				? gradiContinuiDaFare[0] == 0 && gradiContinuiDaFare[1] == 0
+				: passiDaFare[0] == 0 && passiDaFare[1] == 0;
+		if (!attivo || presoIo || p == null || !p.isAlive() || vuota) return;
 		if (mc.gui.screen() != null && !giocaConMenu(mc)) return;
 		float t = mc.getDeltaTracker().getGameTimeDeltaPartialTick(true);
 		frazioneRotazione = Mth.clamp(t, frazioneRotazione, 1f);
-		applicaParziale(p, Math.round(passiDaFare[0] * frazioneRotazione), Math.round(passiDaFare[1] * frazioneRotazione));
+		if (rotazioneContinua) applicaContinua(p, frazioneRotazione);
+		else applicaParziale(p, Math.round(passiDaFare[0] * frazioneRotazione),
+				Math.round(passiDaFare[1] * frazioneRotazione));
 	}
 
 	/** Fa il resto della rotazione del tick scorso (se la rotazione fluida non l'ha già finita). */
 	private static void completaRotazione(Minecraft mc) {
 		LocalPlayer p = mc.player;
-		if (p != null) applicaParziale(p, passiDaFare[0], passiDaFare[1]);
+		if (p != null) {
+			if (rotazioneContinua) applicaContinua(p, 1f);
+			else applicaParziale(p, passiDaFare[0], passiDaFare[1]);
+		}
 		azzeraRotazione();
 	}
 
 	private static void azzeraRotazione() {
 		passiDaFare[0] = passiDaFare[1] = 0;
 		passiFatti[0] = passiFatti[1] = 0;
+		gradiContinuiDaFare[0] = gradiContinuiDaFare[1] = 0;
+		gradiContinuiFatti[0] = gradiContinuiFatti[1] = 0;
+		rotazioneContinua = false;
 		frazioneRotazione = 0f;
 	}
 
@@ -900,15 +927,33 @@ public final class BotNeurale {
 
 	private static void applicaParziale(LocalPlayer p, int yaw, int pitch) {
 		int dYaw = yaw - passiFatti[0], dPitch = pitch - passiFatti[1];
-		if (dYaw != 0) p.setYRot(p.getYRot() + angoloDaPassi(dYaw));
+		if (dYaw != 0) p.setYRot(p.getYRot() + RotazioneMouse.angolo(dYaw, scalaMouse));
 		if (dPitch != 0) {
 			float attuale = p.getXRot();
-			int passi = limitaPassiPitch(attuale, dPitch, angoloDaPassi(1));
-			if (passi != 0) p.setXRot(Mth.clamp(attuale + angoloDaPassi(passi), -90f, 90f));
+			int passi = RotazioneMouse.limitaPassiPitch(attuale, dPitch,
+					RotazioneMouse.angolo(1, scalaMouse), scalaMouse);
+			if (passi != 0) p.setXRot(Mth.clamp(attuale + RotazioneMouse.angolo(passi, scalaMouse), -90f, 90f));
 			if (passi != dPitch) residuoMira[1] = 0;
 		}
 		passiFatti[0] = yaw;
 		passiFatti[1] = pitch;
+	}
+
+	private static void applicaContinua(LocalPlayer p, float frazione) {
+		double yaw = gradiContinuiDaFare[0] * frazione;
+		double dYaw = yaw - gradiContinuiFatti[0];
+		if (dYaw != 0) {
+			float prima = p.getYRot();
+			p.setYRot(prima + (float) dYaw);
+			gradiContinuiFatti[0] += p.getYRot() - prima;
+		}
+		double pitch = gradiContinuiDaFare[1] * frazione;
+		double dPitch = pitch - gradiContinuiFatti[1];
+		if (dPitch != 0) {
+			float prima = p.getXRot();
+			p.setXRot(Mth.clamp(prima + (float) dPitch, -90f, 90f));
+			gradiContinuiFatti[1] += p.getXRot() - prima;
+		}
 	}
 
 	/** Tasti che in modalità "Rete + ottimali" si mescolano fra rete e regole. */

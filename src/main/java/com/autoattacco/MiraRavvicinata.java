@@ -17,7 +17,8 @@ final class MiraRavvicinata {
 		return giocatore.inflate(giaAContatto ? USCITA : ENTRATA).intersects(bersaglio);
 	}
 
-	static void correggi(Vec3 occhi, Vec3 sguardo, double portata, AABB hitbox, float yaw, float pitch, float[] giro) {
+	static void correggi(AABB giocatore, Vec3 occhi, Vec3 sguardo, double portata,
+	                     AABB hitbox, float yaw, float pitch, float[] giro) {
 		Vec3 fine = occhi.add(sguardo.scale(portata));
 		if (hitbox.contains(occhi) || hitbox.clip(occhi, fine).isPresent()) {
 			giro[0] = giro[1] = 0f;
@@ -33,9 +34,14 @@ final class MiraRavvicinata {
 				dentro(proiezione.z, hitbox.minZ, hitbox.maxZ));
 		double[] angoli = Bersagli.direzione(occhi, punto);
 
+		boolean corpiSovrapposti = giocatore.intersects(hitbox);
 		boolean circondaOcchi = occhi.x >= hitbox.minX && occhi.x <= hitbox.maxX
 				&& occhi.z >= hitbox.minZ && occhi.z <= hitbox.maxZ;
-		giro[0] = circondaOcchi ? 0f : correzione(Mth.wrapDegrees(angoli[0] - yaw));
+		// Con le hitbox che si sovrappongono, il punto piu vicino al raggio puo cambiare lato da un
+		// tick al successivo. Non inseguire quel punto in yaw: la direzione orizzontale al contatto
+		// e mal definita e puo far oscillare la visuale mentre il mob ci attraversa.
+		giro[0] = corpiSovrapposti || circondaOcchi
+				? 0f : correzione(Mth.wrapDegrees(angoli[0] - yaw));
 		giro[1] = correzione(angoli[1] - pitch);
 	}
 

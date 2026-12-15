@@ -1,0 +1,53 @@
+package com.autoattacco;
+
+/** Controlla la quantizzazione e i due percorsi speciali di MouseHandler 26.3. */
+final class RotazioneMouseTest {
+	private RotazioneMouseTest() {}
+
+	static void verifica() {
+		for (double sensibilita : new double[] {0.0, 0.25, 0.5, 0.75, 1.0}) {
+			RotazioneMouse.Preparazione normale = RotazioneMouse.prepara(sensibilita, false, false);
+			RotazioneMouse.Preparazione mirino = RotazioneMouse.prepara(sensibilita, false, true);
+			RotazioneMouse.Preparazione morbida = RotazioneMouse.prepara(sensibilita, true, true);
+			richiedi(!normale.continua() && !mirino.continua() && morbida.continua(),
+					"Percorso di rotazione errato per smoothCamera o mirino.");
+			richiedi(vicino(mirino.fattore() * 8.0, normale.fattore()),
+					"Il GCD in prima persona con mirino non usa s^3.");
+			richiedi(vicino(morbida.fattore(), normale.fattore()),
+					"smoothCamera non ha la precedenza sul fattore del mirino.");
+
+			float passo = RotazioneMouse.angolo(1, normale.fattore());
+			double residuo = 0;
+			double richiestoTotale = 0, applicatoTotale = 0;
+			for (float frazione : new float[] {0.2f, 0.2f, 0.2f, 0.2f, -0.3f, 1.1f}) {
+				float richiesto = passo * frazione;
+				RotazioneMouse.Passi quantizzati = RotazioneMouse.quantizza(richiesto, passo, residuo);
+				residuo = quantizzati.residuo();
+				richiestoTotale += richiesto;
+				applicatoTotale += RotazioneMouse.angolo(quantizzati.interi(), normale.fattore());
+				richiedi(Math.abs(residuo) <= 0.50001,
+						"Il residuo del GCD supera mezzo passo a sensibilita " + sensibilita + ".");
+			}
+			richiedi(Math.abs(richiestoTotale - applicatoTotale - residuo * passo) < 0.00001,
+					"La quantizzazione perde o aggiunge rotazione a sensibilita " + sensibilita + ".");
+		}
+
+		float passo = RotazioneMouse.angolo(1, RotazioneMouse.prepara(0.5, false, false).fattore());
+		richiedi(RotazioneMouse.limitaPassiPitch(89.9f, 1, passo,
+				RotazioneMouse.prepara(0.5, false, false).fattore()) == 0,
+				"Il pitch quantizzato supera il limite superiore.");
+		richiedi(RotazioneMouse.limitaPassiPitch(89.9f, -1, passo,
+				RotazioneMouse.prepara(0.5, false, false).fattore()) == -1,
+				"Il pitch quantizzato non rientra dal limite superiore.");
+		richiedi(vicino(RotazioneMouse.limitaPitchContinuo(89.9f, 5f), 0.1),
+				"Il pitch continuo supera il limite superiore.");
+	}
+
+	private static boolean vicino(double a, double b) {
+		return Math.abs(a - b) < 0.00001;
+	}
+
+	private static void richiedi(boolean condizione, String messaggio) {
+		if (!condizione) throw new IllegalStateException("Rotazione mouse: " + messaggio);
+	}
+}

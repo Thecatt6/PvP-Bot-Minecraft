@@ -1,0 +1,42 @@
+package com.autoattacco;
+
+import net.minecraft.util.Mth;
+
+/** Matematica condivisa con MouseHandler per i passi del mouse e il limite verticale. */
+final class RotazioneMouse {
+	private RotazioneMouse() {}
+
+	static Preparazione prepara(double sensibilita, boolean smoothCamera, boolean mirinoPrimaPersona) {
+		return new Preparazione(smoothCamera, fattore(sensibilita, !smoothCamera && mirinoPrimaPersona));
+	}
+
+	static double fattore(double sensibilita, boolean mirinoPrimaPersona) {
+		double f = sensibilita * 0.6F + 0.2F;
+		return f * f * f * (mirinoPrimaPersona ? 1.0 : 8.0);
+	}
+
+	static float angolo(int passi, double fattore) {
+		return (float) (passi * fattore) * 0.15F;
+	}
+
+	static Passi quantizza(float gradi, float passo, double residuo) {
+		if (!Float.isFinite(gradi) || !Float.isFinite(passo) || passo <= 0f) return new Passi(0, 0);
+		double richiesti = gradi / (double) passo + residuo;
+		int interi = (int) Math.copySign(Math.round(Math.abs(richiesti)), richiesti);
+		return new Passi(interi, richiesti - interi);
+	}
+
+	static int limitaPassiPitch(float pitch, int passi, float passo, double fattore) {
+		if (passi == 0 || Math.abs(pitch + angolo(passi, fattore)) <= 90f) return passi;
+		double spazio = passi > 0 ? 90.0 - pitch : 90.0 + pitch;
+		int massimo = Math.max(0, (int) Math.floor(spazio / passo));
+		return passi > 0 ? massimo : -massimo;
+	}
+
+	static float limitaPitchContinuo(float pitch, float giro) {
+		return Mth.clamp(giro, -90f - pitch, 90f - pitch);
+	}
+
+	record Passi(int interi, double residuo) {}
+	record Preparazione(boolean continua, double fattore) {}
+}

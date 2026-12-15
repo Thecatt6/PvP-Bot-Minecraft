@@ -7,6 +7,7 @@ import net.minecraft.world.phys.Vec3;
 public final class MiraRavvicinataTest {
 	private static final Vec3 OCCHI = new Vec3(0, 1.62, 0);
 	private static final double PORTATA = 3.0;
+	private static final AABB GIOCATORE = new AABB(-0.3, 0, -0.3, 0.3, 1.8, 0.3);
 
 	private MiraRavvicinataTest() {}
 
@@ -48,19 +49,30 @@ public final class MiraRavvicinataTest {
 					"La visuale gira quando il centro del mob passa sotto il giocatore.");
 		}
 
-		AABB giocatore = new AABB(-0.3, 0, -0.3, 0.3, 1.8, 0.3);
+		// Il corpo del mob puo sovrapporsi al giocatore anche quando la camera resta fuori dalla hitbox.
+		// Il punto piu vicino al raggio passa da un lato all'altro: lo yaw deve restare fermo durante il passaggio.
+		yaw = 0f;
+		for (double centro : new double[] {-0.55, -0.45, 0.45, 0.55}) {
+			AABB attraversa = new AABB(centro - 0.3, 0, 0.2, centro + 0.3, 1.8, 0.8);
+			richiedi(GIOCATORE.intersects(attraversa), "Il caso di prova non sovrappone le hitbox.");
+			giro = correggi(attraversa, yaw, 0f);
+			richiedi(giro[0] == 0f, "Lo yaw cambia lato mentre le hitbox si sovrappongono.");
+			yaw += giro[0];
+		}
+
 		AABB contatto = davanti.move(0, 0, 0.04);
 		AABB margine = davanti.move(0, 0, 0.11);
 		AABB distante = davanti.move(0, 0, 0.20);
-		richiedi(MiraRavvicinata.aContatto(giocatore, contatto, false), "Il contatto non viene rilevato.");
-		richiedi(!MiraRavvicinata.aContatto(giocatore, margine, false)
-				&& MiraRavvicinata.aContatto(giocatore, margine, true), "La mira cambia modalità al minimo distacco.");
-		richiedi(!MiraRavvicinata.aContatto(giocatore, distante, true), "La mira ravvicinata resta attiva dopo il distacco.");
+		richiedi(MiraRavvicinata.aContatto(GIOCATORE, contatto, false), "Il contatto non viene rilevato.");
+		richiedi(!MiraRavvicinata.aContatto(GIOCATORE, margine, false)
+				&& MiraRavvicinata.aContatto(GIOCATORE, margine, true), "La mira cambia modalità al minimo distacco.");
+		richiedi(!MiraRavvicinata.aContatto(GIOCATORE, distante, true), "La mira ravvicinata resta attiva dopo il distacco.");
 	}
 
 	private static float[] correggi(AABB hitbox, float yaw, float pitch) {
 		float[] giro = {45f, -45f};
-		MiraRavvicinata.correggi(OCCHI, Vec3.directionFromRotation(pitch, yaw), PORTATA, hitbox, yaw, pitch, giro);
+		MiraRavvicinata.correggi(GIOCATORE, OCCHI, Vec3.directionFromRotation(pitch, yaw), PORTATA,
+				hitbox, yaw, pitch, giro);
 		return giro;
 	}
 

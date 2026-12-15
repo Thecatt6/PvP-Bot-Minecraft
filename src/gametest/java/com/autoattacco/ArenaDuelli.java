@@ -55,6 +55,7 @@ public final class ArenaDuelli implements FabricClientGameTest {
 
 	@Override
 	public void runTest(ClientGameTestContext contesto) {
+		RotazioneMouseTest.verifica();
 		MiraRavvicinataTest.verifica();
 		MiraStabileTest.verifica();
 		DistanzaDuelloTest.verifica();

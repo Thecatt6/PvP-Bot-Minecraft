@@ -202,9 +202,11 @@ lanci o spleef; nel diario quei tick hanno `fonte_mira` con "+correzione". Il di
 
 Il **GCD fix** converte yaw e pitch in passi interi del mouse secondo la sensibilità di Minecraft.
 Anche con la rotazione fluida ogni fotogramma applica passi interi. Le correzioni inferiori a un passo
-si accumulano tra i tick. A contatto con il mob bersaglio, il bot tiene la direzione se il raggio del
+si accumulano tra i tick. Fa eccezione **Smooth Camera**: Minecraft filtra delta frazionari, quindi il bot
+applica una rotazione continua; quando usi un mirino in prima persona applica il GCD ridotto previsto dal gioco.
+A contatto con il mob bersaglio, il bot tiene la direzione se il raggio del
 mirino attraversa la hitbox. Se la perde, corregge verso un punto vicino al mirino dentro la hitbox,
-con rotazioni limitate finché si separa dal mob.
+con yaw fermo mentre le hitbox del giocatore e del mob si sovrappongono.
 
 **Mira stabile** è attiva di base. Limita la partenza e le inversioni dei giri decisi dalla rete.
 Le piccole correzioni e le pause restano immediate. Puoi cambiare l'opzione dal menu del bot o con
