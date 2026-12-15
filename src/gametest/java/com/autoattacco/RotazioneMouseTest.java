@@ -40,6 +40,7 @@ public final class RotazioneMouseTest {
 		}
 
 		verificaFiltroSmoothCamera();
+		verificaConsumoDeltaPendente();
 
 		float passo = RotazioneMouse.angolo(1, RotazioneMouse.prepara(0.5, false, false).fattore());
 		richiedi(RotazioneMouse.limitaPassiPitch(89.9f, 1, passo,
@@ -76,6 +77,21 @@ public final class RotazioneMouseTest {
 				"Smooth Camera non conserva mira e input manuale al fotogramma " + frame + ".");
 			stato = passo.stato();
 		}
+	}
+
+	private static void verificaConsumoDeltaPendente() {
+		RotazioneMouse.DeltaPendente pendente = new RotazioneMouse.DeltaPendente();
+		pendente.aggiungi(1.25, -0.5);
+		pendente.aggiungi(0.75, 0.5);
+		richiedi(pendente.daApplicare() && vicino(pendente.yaw(), 2.0) && vicino(pendente.pitch(), 0),
+			"I delta in attesa non si sono sommati correttamente al cambio di percorso.");
+
+		RotazioneMouse.Delta applicato = pendente.consuma();
+		RotazioneMouse.Delta doppio = pendente.consuma();
+		richiedi(vicino(applicato.yaw(), 2.0) && vicino(applicato.pitch(), 0)
+				&& !pendente.daApplicare() && pendente.vuoto()
+				&& vicino(doppio.yaw(), 0) && vicino(doppio.pitch(), 0),
+			"Un delta già applicato resta pendente e viene duplicato al fotogramma successivo.");
 	}
 
 	private static boolean vicino(double a, double b) {

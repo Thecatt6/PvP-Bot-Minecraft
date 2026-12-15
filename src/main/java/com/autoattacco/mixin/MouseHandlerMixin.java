@@ -32,7 +32,8 @@ public abstract class MouseHandlerMixin {
 	private void autoattacco$rotazioneFluida(CallbackInfo ci) {
 		Minecraft mc = Minecraft.getInstance();
 		autoattacco$registraFotogramma = false;
-		BotNeurale.rotazioneFotogramma(mc, ((MouseHandler) (Object) this).isMouseGrabbed());
+		MouseHandler mouse = (MouseHandler) (Object) this;
+		BotNeurale.rotazioneFotogramma(mc, mouse.isMouseGrabbed() && mc.isWindowActive());
 
 		LocalPlayer player = mc.player;
 		// Non registrare la mira prodotta dal bot come se fosse movimento manuale. Le correzioni G restano registrabili.

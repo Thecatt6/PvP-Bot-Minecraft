@@ -849,11 +849,11 @@ public final class BotNeurale {
 	private static final int[] passiDaFare = new int[2], passiFatti = new int[2];
 	/** Delta continui pianificati per Smooth Camera, che filtra i movimenti nel MouseHandler vanilla. */
 	private static final double[] gradiContinuiDaFare = new double[2], gradiContinuiFatti = new double[2];
-	private static final double[] deltaSmoothCameraPendente = new double[2];
+	private static final RotazioneMouse.DeltaPendente deltaSmoothCameraPendente = new RotazioneMouse.DeltaPendente();
 	private static final double[] residuoMira = new double[2];
 	private static double scalaMouse;
 	private static final float[] frazioneRotazione = new float[2];
-	private static boolean rotazioneContinua, rotazioneContinuaNelMouse, deltaSmoothCameraDaApplicare;
+	private static boolean rotazioneContinua, rotazioneContinuaNelMouse;
 	private static boolean modalitaMouseInizializzata, smoothCameraPrima;
 
 	private static void preparaRotazione(double sensibilita, boolean smoothCamera, boolean mirinoPrimaPersona,
@@ -916,6 +916,7 @@ public final class BotNeurale {
 		CampionatoreRotazioneFrame campionatore = campionatoreRotazioneFrame;
 		float yawPrima = campionatore == null ? 0f : p.getYRot();
 		float pitchPrima = campionatore == null ? 0f : p.getXRot();
+		if (!usaFiltroMouse) applicaDeltaSmoothCameraDiretto(p);
 		if (!vuota) {
 			float t = mc.getDeltaTracker().getGameTimeDeltaPartialTick(true);
 			// La modalità di rotazione è fissata in preparaRotazione per tutto il tick; non cambiarne
@@ -928,11 +929,10 @@ public final class BotNeurale {
 					reteMira == null ? t : reteMira.frazioneFotogrammi(1, t, smoothCamera),
 					frazioneRotazione[1], 1f);
 			if (rotazioneContinua && usaFiltroMouse) {
-				deltaSmoothCameraPendente[0] += gradiContinuiDaFare[0] * frazioneYaw - gradiContinuiFatti[0];
-				deltaSmoothCameraPendente[1] += gradiContinuiDaFare[1] * frazionePitch - gradiContinuiFatti[1];
+				deltaSmoothCameraPendente.aggiungi(gradiContinuiDaFare[0] * frazioneYaw - gradiContinuiFatti[0],
+						gradiContinuiDaFare[1] * frazionePitch - gradiContinuiFatti[1]);
 				gradiContinuiFatti[0] = gradiContinuiDaFare[0] * frazioneYaw;
 				gradiContinuiFatti[1] = gradiContinuiDaFare[1] * frazionePitch;
-				deltaSmoothCameraDaApplicare = true;
 			} else if (rotazioneContinua) applicaContinua(p, frazioneYaw, frazionePitch);
 			else applicaParziale(p, Math.round(passiDaFare[0] * frazioneYaw),
 					Math.round(passiDaFare[1] * frazionePitch));
@@ -947,9 +947,8 @@ public final class BotNeurale {
 		LocalPlayer p = mc.player;
 		if (p != null) {
 			if (rotazioneContinua && rotazioneContinuaNelMouse) {
-				deltaSmoothCameraPendente[0] += gradiContinuiDaFare[0] - gradiContinuiFatti[0];
-				deltaSmoothCameraPendente[1] += gradiContinuiDaFare[1] - gradiContinuiFatti[1];
-				deltaSmoothCameraDaApplicare = true;
+				deltaSmoothCameraPendente.aggiungi(gradiContinuiDaFare[0] - gradiContinuiFatti[0],
+						gradiContinuiDaFare[1] - gradiContinuiFatti[1]);
 			} else if (rotazioneContinua) applicaContinua(p, 1f, 1f);
 			else applicaParziale(p, passiDaFare[0], passiDaFare[1]);
 		}
@@ -967,33 +966,29 @@ public final class BotNeurale {
 		gradiContinuiFatti[0] = gradiContinuiFatti[1] = 0;
 		rotazioneContinua = false;
 		rotazioneContinuaNelMouse = false;
-		if (svuotaDeltaSmoothCamera) {
-			deltaSmoothCameraPendente[0] = deltaSmoothCameraPendente[1] = 0;
-			deltaSmoothCameraDaApplicare = false;
-		}
+		if (svuotaDeltaSmoothCamera) deltaSmoothCameraPendente.azzera();
 		frazioneRotazione[0] = frazioneRotazione[1] = 0f;
+	}
+
+	private static void applicaDeltaSmoothCameraDiretto(LocalPlayer p) {
+		if (!deltaSmoothCameraPendente.daApplicare()) return;
+		RotazioneMouse.Delta delta = deltaSmoothCameraPendente.consuma();
+		if (p != null && p.isAlive()) p.turn(delta.yaw() / 0.15D, delta.pitch() / 0.15D);
 	}
 
 	/** Aggiunge al delta reale il movimento del bot, così MouseHandler lo passa dal proprio SmoothDouble. */
 	public static void aggiungiDeltaSmoothCamera(MouseHandlerAccessor mouse, Minecraft mc, double deltaTempo) {
-		if (!attivo || presoIo || !deltaSmoothCameraDaApplicare) {
-			deltaSmoothCameraPendente[0] = deltaSmoothCameraPendente[1] = 0;
-			deltaSmoothCameraDaApplicare = false;
+		if (!attivo || presoIo || !deltaSmoothCameraPendente.daApplicare()) {
+			deltaSmoothCameraPendente.azzera();
 			return;
 		}
 		if (!mc.options.smoothCamera) {
-			LocalPlayer p = mc.player;
-			if (p != null && p.isAlive()) {
-				p.turn(deltaSmoothCameraPendente[0] / 0.15D, deltaSmoothCameraPendente[1] / 0.15D);
-			}
-			deltaSmoothCameraPendente[0] = deltaSmoothCameraPendente[1] = 0;
-			deltaSmoothCameraDaApplicare = false;
+			applicaDeltaSmoothCameraDiretto(mc.player);
 			return;
 		}
-		if ((deltaSmoothCameraPendente[0] == 0 && deltaSmoothCameraPendente[1] == 0)
+		if (deltaSmoothCameraPendente.vuoto()
 				|| !Double.isFinite(scalaMouse) || scalaMouse <= 0) {
-			deltaSmoothCameraPendente[0] = deltaSmoothCameraPendente[1] = 0;
-			deltaSmoothCameraDaApplicare = false;
+			deltaSmoothCameraPendente.azzera();
 			return;
 		}
 		double tempo = deltaTempo * scalaMouse;
@@ -1009,22 +1004,21 @@ public final class BotNeurale {
 		boolean invertiY = mc.options.invertMouseY().get();
 		double segnoX = invertiX ? -1 : 1;
 		double segnoY = invertiY ? -1 : 1;
-		double deltaBotY = deltaSmoothCameraPendente[1];
+		double deltaBotY = deltaSmoothCameraPendente.pitch();
 		LocalPlayer p = mc.player;
 		if (p != null && p.isAlive()) {
 			double pitchFisico = deltaFisicoY * 0.15F * segnoY;
 			deltaBotY = Mth.clamp(pitchFisico + deltaBotY, -90.0 - p.getXRot(), 90.0 - p.getXRot())
 					- pitchFisico;
 		}
-		double deltaUscitaX = deltaFisicoX + deltaSmoothCameraPendente[0] / (0.15F * segnoX);
+		double deltaUscitaX = deltaFisicoX + deltaSmoothCameraPendente.yaw() / (0.15F * segnoX);
 		double deltaUscitaY = deltaFisicoY + deltaBotY / (0.15F * segnoY);
 		double ingressoX = RotazioneMouse.ingressoPerDeltaSmooth(statoX, deltaUscitaX, tempo);
 		double ingressoY = RotazioneMouse.ingressoPerDeltaSmooth(statoY, deltaUscitaY, tempo);
 		if (!Double.isFinite(ingressoX) || !Double.isFinite(ingressoY)) return;
 		mouse.autoattacco$setAccumulatedDX(ingressoX / scalaMouse);
 		mouse.autoattacco$setAccumulatedDY(ingressoY / scalaMouse);
-		deltaSmoothCameraPendente[0] = deltaSmoothCameraPendente[1] = 0;
-		deltaSmoothCameraDaApplicare = false;
+		deltaSmoothCameraPendente.azzera();
 	}
 
 	private static RotazioneMouse.StatoSmooth statoSmooth(net.minecraft.util.SmoothDouble filtro) {

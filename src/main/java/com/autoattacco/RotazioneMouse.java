@@ -22,6 +22,35 @@ final class RotazioneMouse {
 	/** Stato minimo del filtro SmoothDouble, letto dal MouseHandler vanilla. */
 	record StatoSmooth(double targetValue, double remainingValue, double lastAmount) {}
 	record PassoSmooth(StatoSmooth stato, double delta) {}
+	record Delta(double yaw, double pitch) {}
+
+	/** Delta bot non ancora applicati: evita che restino in coda quando il mouse perde la cattura. */
+	static final class DeltaPendente {
+		private double yaw, pitch;
+		private boolean daApplicare;
+
+		void aggiungi(double deltaYaw, double deltaPitch) {
+			yaw += deltaYaw;
+			pitch += deltaPitch;
+			daApplicare = true;
+		}
+
+		boolean daApplicare() { return daApplicare; }
+		boolean vuoto() { return yaw == 0 && pitch == 0; }
+		double yaw() { return yaw; }
+		double pitch() { return pitch; }
+
+		Delta consuma() {
+			Delta delta = new Delta(yaw, pitch);
+			azzera();
+			return delta;
+		}
+
+		void azzera() {
+			yaw = pitch = 0;
+			daApplicare = false;
+		}
+	}
 
 	/** Replica un singolo passo di SmoothDouble per prevedere il movimento manuale prima di sommare il bot. */
 	static PassoSmooth filtraSmooth(StatoSmooth stato, double ingresso, double tempo) {
