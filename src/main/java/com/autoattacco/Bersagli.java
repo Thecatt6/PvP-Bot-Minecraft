@@ -178,13 +178,47 @@ public final class Bersagli {
 		Vec3 fine = occhi.add(sguardo.scale(raggio));
 		if (hitbox.clip(occhi, fine).isPresent()) return 0;
 
-		double profondita = hitbox.getCenter().subtract(occhi).dot(sguardo);
-		if (profondita <= 0 || !Double.isFinite(profondita)) return Double.POSITIVE_INFINITY;
-		Vec3 proiezione = occhi.add(sguardo.scale(Math.min(profondita, raggio)));
-		Vec3 punto = new Vec3(
-				Mth.clamp(proiezione.x, hitbox.minX, hitbox.maxX),
+		Vec3 centro = hitbox.getCenter();
+		double profonditaCentro = centro.subtract(occhi).dot(sguardo);
+		double semilarghezza = hitbox.getXsize() * 0.5;
+		double semialtezza = hitbox.getYsize() * 0.5;
+		double semiprofondita = hitbox.getZsize() * 0.5;
+		double profonditaMassima = profonditaCentro
+				+ Math.abs(sguardo.x) * semilarghezza
+				+ Math.abs(sguardo.y) * semialtezza
+				+ Math.abs(sguardo.z) * semiprofondita;
+		if (!Double.isFinite(profonditaMassima) || profonditaMassima <= 0) return Double.POSITIVE_INFINITY;
+
+		// Se il centro è davanti, la sua proiezione dà già il punto più vicino al mirino. A contatto
+		// il centro può essere dietro anche se il bordo frontale è visibile: in quel caso valuta la
+		// proiezione del punto più avanzato e i vertici, invece di perdere il mob per il solo centro.
+		double erroreMinimo = Double.POSITIVE_INFINITY;
+		erroreMinimo = Math.min(erroreMinimo, erroreVersoPunto(occhi, sguardo, puntoProiettato(
+				occhi, sguardo, Mth.clamp(profonditaCentro, 0, raggio), hitbox), yaw, pitch, raggio));
+		if (profonditaCentro > 0 && Double.isFinite(erroreMinimo)) return erroreMinimo;
+		erroreMinimo = Math.min(erroreMinimo, erroreVersoPunto(occhi, sguardo, puntoProiettato(
+				occhi, sguardo, Math.min(profonditaMassima, raggio), hitbox), yaw, pitch, raggio));
+		for (int vertice = 0; vertice < 8; vertice++) {
+			double x = (vertice & 1) == 0 ? hitbox.minX : hitbox.maxX;
+			double y = (vertice & 2) == 0 ? hitbox.minY : hitbox.maxY;
+			double z = (vertice & 4) == 0 ? hitbox.minZ : hitbox.maxZ;
+			erroreMinimo = Math.min(erroreMinimo,
+				erroreVersoPunto(occhi, sguardo, new Vec3(x, y, z), yaw, pitch, raggio));
+		}
+		return erroreMinimo;
+	}
+
+	private static Vec3 puntoProiettato(Vec3 occhi, Vec3 sguardo, double profondita, AABB hitbox) {
+		Vec3 proiezione = occhi.add(sguardo.scale(profondita));
+		return new Vec3(Mth.clamp(proiezione.x, hitbox.minX, hitbox.maxX),
 				Mth.clamp(proiezione.y, hitbox.minY, hitbox.maxY),
 				Mth.clamp(proiezione.z, hitbox.minZ, hitbox.maxZ));
+	}
+
+	private static double erroreVersoPunto(Vec3 occhi, Vec3 sguardo, Vec3 punto, float yaw, float pitch, double raggio) {
+		Vec3 distanza = punto.subtract(occhi);
+		double distanzaSqr = distanza.lengthSqr();
+		if (distanza.dot(sguardo) <= 0 || distanzaSqr > raggio * raggio) return Double.POSITIVE_INFINITY;
 		double[] angoli = direzione(occhi, punto);
 		double erroreYaw = Mth.wrapDegrees((float) angoli[0] - yaw);
 		double errorePitch = angoli[1] - pitch;

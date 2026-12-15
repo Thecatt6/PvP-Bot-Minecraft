@@ -40,11 +40,14 @@ public final class SelezioneBersagliTest {
 				new AABB(-0.5, -0.5, 2, 0.5, 0.5, 3), 0, 0, 6);
 		double vicinoAlRaggio = Bersagli.erroreHitbox(occhi, sguardo,
 				new AABB(0.2, -0.5, 2, 0.6, 0.5, 3), 0, 0, 6);
+		double davantiConCentroDietro = Bersagli.erroreHitbox(occhi, sguardo,
+				new AABB(0.2, -0.5, -0.8, 0.6, 0.5, 0.2), 0, 0, 6);
 		double dietro = Bersagli.erroreHitbox(occhi, sguardo,
 				new AABB(-0.5, -0.5, -3, 0.5, 0.5, -2), 0, 0, 6);
 		if (sulRaggio != 0 || !Double.isFinite(vicinoAlRaggio) || vicinoAlRaggio <= 0
+				|| !Double.isFinite(davantiConCentroDietro) || davantiConCentroDietro <= 0
 				|| Double.isFinite(dietro)) {
-			throw new IllegalStateException("La distanza angolare dalla superficie della hitbox è errata.");
+			throw new IllegalStateException("La distanza angolare dalla superficie visibile della hitbox è errata.");
 		}
 	}
 
