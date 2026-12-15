@@ -599,7 +599,9 @@ public final class BotNeurale {
 			// Mentre insegue un bersaglio vero valgono solo i limiti brevi (1 e 10 tick): quelli lunghi (20 e 100 tick)
 			// servono a non far girare su sé stessa la rete quando guarda in giro, ma girando intorno a un mob che
 			// ti gira attorno li superavi e la mira si bloccava (giro 0) finché il bersaglio non era perso
-			boolean insegue = fonteMira.contains("aggancio") || fonteMira.startsWith("mira");
+			// La mira a contatto salta l'aggancio normale, ma sta comunque inseguendo il mob: i limiti lunghi
+			// possono saturarsi mentre gli giri intorno e bloccare proprio la correzione finale.
+			boolean insegue = mobAContatto != null || fonteMira.contains("aggancio") || fonteMira.startsWith("mira");
 			giro[0] = limita(giro[0], storiaOriz, "oriz", insegue);
 			giro[1] = limita(giro[1], storiaVert, "vert", insegue);
 		}
@@ -946,14 +948,16 @@ public final class BotNeurale {
 
 	private static void applicaParziale(LocalPlayer p, int yaw, int pitch) {
 		int dYaw = yaw - passiFatti[0], dPitch = pitch - passiFatti[1];
-		if (dYaw != 0) p.setYRot(p.getYRot() + RotazioneMouse.angolo(dYaw, scalaMouse));
+		int applicabili = dPitch;
 		if (dPitch != 0) {
 			float attuale = p.getXRot();
-			int passi = RotazioneMouse.limitaPassiPitch(attuale, dPitch,
+			applicabili = RotazioneMouse.limitaPassiPitch(attuale, dPitch,
 					RotazioneMouse.angolo(1, scalaMouse), scalaMouse);
-			if (passi != 0) p.setXRot(Mth.clamp(attuale + RotazioneMouse.angolo(passi, scalaMouse), -90f, 90f));
-			if (passi != dPitch) residuoMira[1] = 0;
+			if (applicabili != dPitch) residuoMira[1] = 0;
 		}
+		// Usa la stessa API di LocalPlayer.turn che chiama MouseHandler: aggiorna anche la rotazione precedente
+		// usata per l'interpolazione della visuale, mantenendo identico il passo GCD quantizzato.
+		if (dYaw != 0 || applicabili != 0) p.turn(dYaw * scalaMouse, applicabili * scalaMouse);
 		passiFatti[0] = yaw;
 		passiFatti[1] = pitch;
 	}
@@ -961,17 +965,13 @@ public final class BotNeurale {
 	private static void applicaContinua(LocalPlayer p, float frazione) {
 		double yaw = gradiContinuiDaFare[0] * frazione;
 		double dYaw = yaw - gradiContinuiFatti[0];
-		if (dYaw != 0) {
-			float prima = p.getYRot();
-			p.setYRot(prima + (float) dYaw);
-			gradiContinuiFatti[0] += p.getYRot() - prima;
-		}
 		double pitch = gradiContinuiDaFare[1] * frazione;
 		double dPitch = pitch - gradiContinuiFatti[1];
-		if (dPitch != 0) {
-			float prima = p.getXRot();
-			p.setXRot(Mth.clamp(prima + (float) dPitch, -90f, 90f));
-			gradiContinuiFatti[1] += p.getXRot() - prima;
+		if (dYaw != 0 || dPitch != 0) {
+			float yawPrima = p.getYRot(), pitchPrima = p.getXRot();
+			p.turn(dYaw / 0.15D, dPitch / 0.15D);
+			gradiContinuiFatti[0] += p.getYRot() - yawPrima;
+			gradiContinuiFatti[1] += p.getXRot() - pitchPrima;
 		}
 	}
 
