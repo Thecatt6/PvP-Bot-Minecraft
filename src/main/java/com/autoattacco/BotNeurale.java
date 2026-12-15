@@ -1031,14 +1031,12 @@ public final class BotNeurale {
 	}
 
 	/**
-	 * L'avversario più vicino (lo stesso che la rete vede come "giocatore0"), se è un bersaglio permesso,
-	 * visibile e oltre il raggio del bersaglio normale (6 blocchi). Altrimenti null.
+	 * Il giocatore valido più vicino e visibile oltre il raggio normale (6 blocchi), altrimenti null.
 	 */
 	private static Entity avversarioLontano(Minecraft mc) {
-		List<Player> vicini = Bersagli.giocatoriVicini(mc, Osservazione.RAGGIO_GIOCATORI, 1);
-		if (vicini.isEmpty()) return null;
-		Player g = vicini.get(0);
-		if (!Bersagli.giocatoreValido(mc, g) || !mc.player.hasLineOfSight(g)) return null;
+		Player g = Bersagli.primoValido(Bersagli.giocatoriVicini(mc, Osservazione.RAGGIO_GIOCATORI),
+				candidato -> Bersagli.giocatoreValido(mc, candidato) && mc.player.hasLineOfSight(candidato));
+		if (g == null) return null;
 		double dist = Math.sqrt(g.getBoundingBox().distanceToSqr(mc.player.getEyePosition()));
 		return dist >= Bersagli.RAGGIO_MIRA ? g : null;
 	}

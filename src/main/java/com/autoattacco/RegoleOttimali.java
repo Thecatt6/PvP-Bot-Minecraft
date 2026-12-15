@@ -1,6 +1,5 @@
 package com.autoattacco;
 
-import java.util.List;
 import java.util.Random;
 
 import static com.autoattacco.ConfigRegole.*;
@@ -296,18 +295,11 @@ public final class RegoleOttimali {
 		LocalPlayer p = mc.player;
 		Entity mirato = Bersagli.bersaglioMirato(mc, true);
 		if (mirato instanceof LivingEntity le) return le;
-		List<Player> giocatori = Bersagli.giocatoriVicini(mc, RAGGIO, 4);
-		for (Player g : giocatori) {
-			if (Bersagli.giocatoreValido(mc, g) && p.hasLineOfSight(g)) return g;
-		}
-		LivingEntity migliore = null;
-		for (LivingEntity m : Bersagli.mobVicini(mc, RAGGIO_MOB, 6)) {
-			if (Bersagli.valido(mc, m) && p.hasLineOfSight(m)) {
-				migliore = m;
-				break;
-			}
-		}
-		return migliore;
+		Player giocatore = Bersagli.primoValido(Bersagli.giocatoriVicini(mc, RAGGIO),
+				g -> Bersagli.giocatoreValido(mc, g) && p.hasLineOfSight(g));
+		if (giocatore != null) return giocatore;
+		return Bersagli.primoValido(Bersagli.mobVicini(mc, RAGGIO_MOB),
+				m -> Bersagli.valido(mc, m) && p.hasLineOfSight(m));
 	}
 
 	/**

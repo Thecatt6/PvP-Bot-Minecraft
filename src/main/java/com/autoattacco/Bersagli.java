@@ -2,6 +2,7 @@ package com.autoattacco;
 
 import java.util.Comparator;
 import java.util.List;
+import java.util.function.Predicate;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ServerData;
@@ -76,22 +77,42 @@ public final class Bersagli {
 		return false;
 	}
 
-	/** I mob più vicini (al massimo n), esclusi i tuoi animali. */
-	public static List<Mob> mobVicini(Minecraft mc, double raggio, int n) {
+	/** Tutti i mob vicini, ordinati per distanza ed esclusi i tuoi animali. */
+	public static List<Mob> mobVicini(Minecraft mc, double raggio) {
 		LocalPlayer p = mc.player;
 		List<Mob> mob = mc.level.getEntitiesOfClass(Mob.class, p.getBoundingBox().inflate(raggio),
 				m -> m.isAlive() && !(m instanceof OwnableEntity own && own.getOwnerReference() != null));
 		mob.sort(Comparator.comparingDouble(m -> m.distanceToSqr(p)));
+		return mob;
+	}
+
+	/** I mob più vicini (al massimo n), esclusi i tuoi animali. */
+	public static List<Mob> mobVicini(Minecraft mc, double raggio, int n) {
+		List<Mob> mob = mobVicini(mc, raggio);
 		return mob.size() > n ? mob.subList(0, n) : mob;
 	}
 
-	/** Gli altri giocatori più vicini (al massimo n). Registrati sempre, anche sui server pubblici. */
-	public static List<Player> giocatoriVicini(Minecraft mc, double raggio, int n) {
+	/** Tutti gli altri giocatori vicini, ordinati per distanza e registrati anche sui server pubblici. */
+	public static List<Player> giocatoriVicini(Minecraft mc, double raggio) {
 		LocalPlayer p = mc.player;
 		List<Player> g = mc.level.getEntitiesOfClass(Player.class, p.getBoundingBox().inflate(raggio),
 				o -> o != p && o.isAlive() && !o.isSpectator());
 		g.sort(Comparator.comparingDouble(o -> o.distanceToSqr(p)));
+		return g;
+	}
+
+	/** Gli altri giocatori più vicini (al massimo n). Registrati sempre, anche sui server pubblici. */
+	public static List<Player> giocatoriVicini(Minecraft mc, double raggio, int n) {
+		List<Player> g = giocatoriVicini(mc, raggio);
 		return g.size() > n ? g.subList(0, n) : g;
+	}
+
+	/** Primo candidato già ordinato che supera i controlli di bersaglio. */
+	static <T> T primoValido(Iterable<T> candidati, Predicate<? super T> valido) {
+		for (T candidato : candidati) {
+			if (valido.test(candidato)) return candidato;
+		}
+		return null;
 	}
 
 	/**

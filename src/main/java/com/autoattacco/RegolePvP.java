@@ -1,6 +1,5 @@
 package com.autoattacco;
 
-import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 
 import net.minecraft.client.Minecraft;
@@ -76,11 +75,8 @@ public final class RegolePvP {
 	/** L'avversario a cui si applicano le regole, o null. */
 	public static Player avversario(Minecraft mc) {
 		if (!Impostazioni.regoleAttive() || mc.player == null) return null;
-		List<Player> vicini = Bersagli.giocatoriVicini(mc, RAGGIO, 1);
-		if (vicini.isEmpty()) return null;
-		Player g = vicini.get(0);
-		if (!Bersagli.giocatoreValido(mc, g) || !mc.player.hasLineOfSight(g)) return null;
-		return g;
+		return Bersagli.primoValido(Bersagli.giocatoriVicini(mc, RAGGIO),
+				g -> Bersagli.giocatoreValido(mc, g) && mc.player.hasLineOfSight(g));
 	}
 
 	/**
