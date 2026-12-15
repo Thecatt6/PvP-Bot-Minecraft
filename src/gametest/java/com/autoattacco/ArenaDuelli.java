@@ -21,6 +21,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.Connection;
@@ -32,8 +33,12 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.monster.zombie.Zombie;
 import net.minecraft.world.entity.projectile.FishingHook;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -52,6 +57,7 @@ public final class ArenaDuelli implements FabricClientGameTest {
 	private static final String MODELLO_CANDIDATO = "modello-candidato.json";
 
 	private volatile Round round;
+	private volatile MobProva provaMob;
 
 	@Override
 	public void runTest(ClientGameTestContext contesto) {
@@ -108,21 +114,26 @@ public final class ArenaDuelli implements FabricClientGameTest {
 		});
 		ClientTickEvents.END_CLIENT_TICK.register(mc -> {
 			Round corrente = round;
-			if (corrente == null || !corrente.iniziato || corrente.risultato != null) return;
-			corrente.tickClient++;
-			if (mc.gui.screen() == null) corrente.senzaMenu++;
-			corrente.rilevaRotazione(mc);
-			if (corrente.hotbar) corrente.rilevaHotbar(mc);
-			if (mc.hitResult instanceof EntityHitResult hit
-					&& hit.getEntity().getUUID().equals(corrente.avversario.getUUID())) {
-				corrente.mirino++;
-				if (corrente.primoMirino < 0) corrente.primoMirino = corrente.tickClient;
+			if (corrente != null && corrente.iniziato && corrente.risultato == null) {
+				corrente.tickClient++;
+				if (mc.gui.screen() == null) corrente.senzaMenu++;
+				corrente.rilevaRotazione(mc);
+				if (corrente.hotbar) corrente.rilevaHotbar(mc);
+				if (mc.hitResult instanceof EntityHitResult hit
+						&& hit.getEntity().getUUID().equals(corrente.avversario.getUUID())) {
+					corrente.mirino++;
+					if (corrente.primoMirino < 0) corrente.primoMirino = corrente.tickClient;
+				}
 			}
+			MobProva mob = provaMob;
+			if (mob != null) mob.rileva(mc);
 		});
 		AttackEntityCallback.EVENT.register((giocatore, livello, mano, bersaglio, hit) -> {
 			Round corrente = round;
 			if (livello.isClientSide() && corrente != null && corrente.iniziato && corrente.risultato == null
 					&& bersaglio.getUUID().equals(corrente.avversario.getUUID())) corrente.attacchiClient++;
+			MobProva mob = provaMob;
+			if (livello.isClientSide() && mob != null && bersaglio.getUUID().equals(mob.id)) mob.attacchi++;
 			return InteractionResult.PASS;
 		});
 		contesto.runOnClient(mc -> preparaModelli(confronto));
@@ -139,6 +150,7 @@ public final class ArenaDuelli implements FabricClientGameTest {
 			server.runOnServer(s -> preparaArena(s, giocatore));
 			verificaProfiloLocale(contesto, server, giocatore);
 			verificaArena(contesto, server, giocatore, confronto != Confronto.HOTBAR);
+			verificaMiraMob(contesto, server, giocatore, seme);
 			for (int i = 0; i < coppie; i++) {
 				int coppia = i + 1;
 				boolean candidatoPrima = i % 2 != 0;
@@ -345,6 +357,76 @@ public final class ArenaDuelli implements FabricClientGameTest {
 		verificaCampoCsv("correzioni", "a_slot_con_clic" + slot);
 	}
 
+	/** Riproduce il caso segnalato: il giocatore parte già a contatto con un mob fuori dal mirino. */
+	private void verificaMiraMob(ClientGameTestContext contesto, TestServerContext server, UUID giocatore, long seme) {
+		UUID idMob = server.computeOnServer(s -> {
+			ServerPlayer bot = s.getPlayerList().getPlayer(giocatore);
+			Round.prepara(bot, CENTRO, 0, false);
+			ServerLevel livello = s.overworld();
+			Zombie mob = new Zombie(livello);
+			mob.setNoAi(true);
+			mob.setSilent(true);
+			mob.setPos(CENTRO + 0.45, ALTEZZA, CENTRO + 0.15);
+			mob.setYRot(0);
+			mob.setXRot(0);
+			if (!livello.addFreshEntity(mob)) throw new IllegalStateException("Impossibile aggiungere lo zombie all'arena.");
+			return mob.getUUID();
+		});
+		MobProva prova = new MobProva(idMob);
+		boolean smoothCameraPrima = contesto.computeOnClient(mc -> mc.options.smoothCamera);
+		try {
+			contesto.waitFor(mc -> {
+				if (mc.level == null || mc.player == null || !mc.player.isAlive()
+						|| !mc.player.getMainHandItem().is(Items.IRON_SWORD)) return false;
+				Entity entita = mc.level.getEntity(idMob);
+				return entita instanceof Mob mob && Bersagli.valido(mc, mob) && mc.player.distanceTo(mob) < 2;
+			}, 160);
+			provaMob = prova;
+			contesto.runOnClient(mc -> {
+				mc.options.smoothCamera = true;
+				BotNeurale.campionatoreRotazioneFrame(prova::rilevaRotazioneFotogramma);
+				avviaBot(mc, true, seme + 1000);
+			});
+			contesto.waitTicks(80);
+			float vita = server.computeOnServer(s -> {
+				var entita = s.overworld().getEntity(idMob);
+				return entita instanceof LivingEntity le ? le.getHealth() : 0f;
+			});
+			double danno = VITA_INIZIALE - vita;
+			float p95YawTick = percentile95(prova.rotazioniYaw);
+			float p95PitchTick = percentile95(prova.rotazioniPitch);
+			float p95YawFrame = percentile95(prova.yawFrameInMovimento);
+			float p95PitchFrame = percentile95(prova.pitchFrameInMovimento);
+			float maxYawFrame = massimo(prova.yawFrameInMovimento);
+			float maxPitchFrame = massimo(prova.pitchFrameInMovimento);
+			System.out.printf(Locale.ROOT,
+					"ARENA_MOB danno=%.2f tick=%d mirino=%d attacchi=%d contatti=%d collisioni=%d "
+						+ "p95_yaw_tick=%.2f p95_pitch_tick=%.2f p95_yaw_frame=%.2f p95_pitch_frame=%.2f "
+						+ "max_yaw_frame=%.2f max_pitch_frame=%.2f%n",
+					danno, prova.tick, prova.mirino, prova.attacchi, prova.contatti, prova.collisioni,
+					p95YawTick, p95PitchTick, p95YawFrame, p95PitchFrame, maxYawFrame, maxPitchFrame);
+			if (prova.collisioni == 0) throw new IllegalStateException("La prova mob non ha riprodotto la collisione delle hitbox.");
+			if (danno <= 0) throw new IllegalStateException("Il bot non ha colpito il mob mentre le hitbox erano a contatto.");
+			if (prova.yawFrameInMovimento.size() < 20 || prova.pitchFrameInMovimento.size() < 20) {
+				throw new IllegalStateException("La prova mob non ha raccolto abbastanza campioni di rotazione per fotogramma.");
+			}
+			if (p95YawFrame >= 30 || p95PitchFrame >= 30 || maxYawFrame >= 30 || maxPitchFrame >= 30) {
+				throw new IllegalStateException("La mira ha ruotato troppo durante la collisione con il mob.");
+			}
+		} finally {
+			contesto.runOnClient(mc -> {
+				BotNeurale.campionatoreRotazioneFrame(null);
+				BotNeurale.ferma(mc);
+				mc.options.smoothCamera = smoothCameraPrima;
+			});
+			server.runOnServer(s -> {
+				var mob = s.overworld().getEntity(idMob);
+				if (mob != null) mob.discard();
+			});
+			provaMob = null;
+		}
+	}
+
 	private static void verificaCampoCsv(String sottocartella, String campo) {
 		try (var file = Files.list(Registratore.cartellaBase().resolve(sottocartella))) {
 			Path csv = file.filter(p -> p.toString().endsWith(".csv")).max(Path::compareTo).orElseThrow();
@@ -491,6 +573,10 @@ public final class ArenaDuelli implements FabricClientGameTest {
 		return campioni.get(indice);
 	}
 
+	private static float massimo(ArrayList<Float> campioni) {
+		return campioni.stream().max(Float::compareTo).orElse(Float.NaN);
+	}
+
 	private record RisultatoConMira(Risultato esito, String variante, int campioni, float p95Yaw, float p95Pitch,
 	                                float p95VariazioneYaw, float p95VariazionePitch, int primoMirino,
 	                                ClicDuello.Misure clic, long seme, MisureFotogramma fotogramma, MisureHotbar hotbar) {
@@ -573,6 +659,41 @@ public final class ArenaDuelli implements FabricClientGameTest {
 			this.passo = passo;
 			this.strafe = strafe;
 			this.intervallo = intervallo;
+		}
+	}
+
+	private static final class MobProva {
+		private final UUID id;
+		private final ArrayList<Float> rotazioniYaw = new ArrayList<>(), rotazioniPitch = new ArrayList<>();
+		private final ArrayList<Float> yawFrameInMovimento = new ArrayList<>(), pitchFrameInMovimento = new ArrayList<>();
+		private float yawPrima = Float.NaN, pitchPrima;
+		private volatile int tick, mirino, attacchi, contatti, collisioni;
+
+		private MobProva(UUID id) {
+			this.id = id;
+		}
+
+		private void rileva(Minecraft mc) {
+			if (mc.level == null || mc.player == null || mc.gui.screen() != null || !mc.player.isAlive()) return;
+			Entity entita = mc.level.getEntity(id);
+			if (!(entita instanceof Mob mob) || !mob.isAlive()) return;
+			LocalPlayer player = mc.player;
+			tick++;
+			if (player.getBoundingBox().inflate(0.08).intersects(mob.getBoundingBox())) contatti++;
+			if (player.getBoundingBox().intersects(mob.getBoundingBox())) collisioni++;
+			if (mc.hitResult instanceof EntityHitResult hit && hit.getEntity().getUUID().equals(id)) mirino++;
+			float yaw = player.getYRot(), pitch = player.getXRot();
+			if (Float.isFinite(yawPrima)) {
+				rotazioniYaw.add(Math.abs(Mth.wrapDegrees(yaw - yawPrima)));
+				rotazioniPitch.add(Math.abs(pitch - pitchPrima));
+			}
+			yawPrima = yaw;
+			pitchPrima = pitch;
+		}
+
+		private void rilevaRotazioneFotogramma(float yaw, float pitch) {
+			if (Math.abs(yaw) > 0.0001f) yawFrameInMovimento.add(Math.abs(yaw));
+			if (Math.abs(pitch) > 0.0001f) pitchFrameInMovimento.add(Math.abs(pitch));
 		}
 	}
 
