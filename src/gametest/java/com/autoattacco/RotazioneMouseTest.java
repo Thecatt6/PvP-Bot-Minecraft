@@ -1,8 +1,13 @@
 package com.autoattacco;
 
 /** Controlla la quantizzazione e i due percorsi speciali di MouseHandler 26.3. */
-final class RotazioneMouseTest {
+public final class RotazioneMouseTest {
 	private RotazioneMouseTest() {}
+
+	public static void main(String[] args) {
+		verifica();
+		System.out.println("GCD mira: sensibilità, mirino, residui e pitch verificati.");
+	}
 
 	static void verifica() {
 		for (double sensibilita : new double[] {0.0, 0.25, 0.5, 0.75, 1.0}) {
