@@ -208,9 +208,11 @@ A contatto con il mob bersaglio, il bot tiene la direzione se il raggio del
 mirino attraversa la hitbox. Se la perde, corregge verso un punto vicino al mirino dentro la hitbox,
 con yaw fermo mentre le hitbox del giocatore e del mob si sovrappongono.
 
-**Mira stabile** è attiva di base. Limita la partenza e le inversioni dei giri decisi dalla rete.
-Le piccole correzioni e le pause restano immediate. Puoi cambiare l'opzione dal menu del bot o con
-`mira_stabile=false` in `regole_ottimali.properties`.
+**Mira stabile** è disattivata di base: nel confronto in arena su 12 duelli ha ridotto i tick col bersaglio
+nel mirino e le vittorie. Limita la partenza e le inversioni dei giri decisi dalla rete; resta disponibile
+dal menu del bot o impostando `mira_stabile=true` in `regole_ottimali.properties`. Se hai già un file di
+configurazione, il suo valore salvato prevale sul nuovo valore iniziale: imposta `mira_stabile=false` per
+provare il comportamento predefinito aggiornato.
 
 ### Allenare sulla GPU
 

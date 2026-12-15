@@ -37,7 +37,7 @@ public final class ConfigRegole {
 
 	// Rotazione fluida: la rotazione di ogni tick distribuita sui fotogrammi (vale in tutte le modalità)
 	static boolean ROTAZIONE_FLUIDA = true;
-	static boolean MIRA_STABILE = true;
+	static boolean MIRA_STABILE = false;
 
 	// Aggancio mira (solo modalità con le regole): 0 = solo la rete, 1 = solo correzione esatta
 	static float AGGANCIO_MIRA = 0.5f;
