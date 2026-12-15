@@ -49,16 +49,27 @@ public final class MiraRavvicinataTest {
 					"La visuale gira quando il centro del mob passa sotto il giocatore.");
 		}
 
-		// Il corpo del mob puo sovrapporsi al giocatore anche quando la camera resta fuori dalla hitbox.
-		// Il punto piu vicino al raggio passa da un lato all'altro: lo yaw deve restare fermo durante il passaggio.
-		yaw = 0f;
-		for (double centro : new double[] {-0.55, -0.45, 0.45, 0.55}) {
-			AABB attraversa = new AABB(centro - 0.3, 0, 0.2, centro + 0.3, 1.8, 0.8);
-			richiedi(GIOCATORE.intersects(attraversa), "Il caso di prova non sovrappone le hitbox.");
-			giro = correggi(attraversa, yaw, 0f);
-			richiedi(giro[0] == 0f, "Lo yaw cambia lato mentre le hitbox si sovrappongono.");
-			yaw += giro[0];
-		}
+			// Una sovrapposizione laterale non deve congelare la mira: il bot deve riagganciare il mob.
+			for (double centro : new double[] {-0.55, 0.55}) {
+				AABB attraversa = new AABB(centro - 0.3, 0, 0.2, centro + 0.3, 1.8, 0.8);
+				richiedi(GIOCATORE.intersects(attraversa), "Il caso di prova non sovrappone le hitbox.");
+				yaw = 0f;
+				for (int tick = 0; tick < 20; tick++) {
+					giro = correggi(attraversa, yaw, 0f);
+					richiedi(centro < 0 ? giro[0] > 0f && giro[0] <= 4f : giro[0] < 0f && giro[0] >= -4f,
+							"Lo yaw non riaggancia un mob mentre le hitbox si sovrappongono.");
+					yaw += giro[0];
+					if (attraversa.clip(OCCHI, OCCHI.add(Vec3.directionFromRotation(0, yaw).scale(PORTATA))).isPresent()) break;
+				}
+				richiedi(attraversa.clip(OCCHI, OCCHI.add(Vec3.directionFromRotation(0, yaw).scale(PORTATA))).isPresent(),
+						"Il bot non riprende il mob durante la sovrapposizione delle hitbox.");
+			}
+
+			// Quando gli occhi sono dentro l'impronta orizzontale, lo yaw non ha una direzione stabile.
+			AABB sottoOcchi = new AABB(-0.2, 0, -0.3, 0.2, 0.8, 0.3);
+			giro = correggi(sottoOcchi, 90f, 0f);
+			richiedi(giro[0] == 0f && giro[1] > 0f,
+					"Lo yaw non resta stabile con gli occhi sopra l'impronta del mob.");
 
 		AABB contatto = davanti.move(0, 0, 0.04);
 		AABB margine = davanti.move(0, 0, 0.11);
@@ -71,7 +82,7 @@ public final class MiraRavvicinataTest {
 
 	private static float[] correggi(AABB hitbox, float yaw, float pitch) {
 		float[] giro = {45f, -45f};
-		MiraRavvicinata.correggi(GIOCATORE, OCCHI, Vec3.directionFromRotation(pitch, yaw), PORTATA,
+		MiraRavvicinata.correggi(OCCHI, Vec3.directionFromRotation(pitch, yaw), PORTATA,
 				hitbox, yaw, pitch, giro);
 		return giro;
 	}

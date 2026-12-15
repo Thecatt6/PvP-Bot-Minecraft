@@ -205,8 +205,9 @@ Anche con la rotazione fluida ogni fotogramma applica passi interi. Le correzion
 si accumulano tra i tick. Fa eccezione **Smooth Camera**: Minecraft filtra delta frazionari, quindi il bot
 applica una rotazione continua; quando usi un mirino in prima persona applica il GCD ridotto previsto dal gioco.
 A contatto con il mob bersaglio, il bot tiene la direzione se il raggio del
-mirino attraversa la hitbox. Se la perde, corregge verso un punto vicino al mirino dentro la hitbox,
-con yaw fermo mentre le hitbox del giocatore e del mob si sovrappongono.
+mirino attraversa la hitbox. Se la perde, corregge verso un punto vicino al mirino dentro la hitbox.
+Una sovrapposizione laterale dei corpi non blocca il riaggancio; lo yaw resta fermo solo quando gli occhi
+sono sopra l'impronta orizzontale del mob, dove la direzione orizzontale è ambigua.
 
 **Mira stabile** è disattivata di base: nel confronto in arena su 12 duelli ha ridotto i tick col bersaglio
 nel mirino e le vittorie. Limita la partenza e le inversioni dei giri decisi dalla rete; resta disponibile

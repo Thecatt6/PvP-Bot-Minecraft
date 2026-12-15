@@ -568,7 +568,7 @@ public final class BotNeurale {
 			EffettiBot.bersaglio(regole ? bersaglioMira : null, null, p.tickCount);
 		}
 		if (mobAContatto != null) {
-			MiraRavvicinata.correggi(p.getBoundingBox(), p.getEyePosition(), p.getViewVector(1f), p.entityInteractionRange(),
+			MiraRavvicinata.correggi(p.getEyePosition(), p.getViewVector(1f), p.entityInteractionRange(),
 					mobAContatto.getBoundingBox(), p.getYRot(), p.getXRot(), giro);
 			if (giro[0] == 0f) residuoMira[0] = 0;
 			if (giro[1] == 0f) residuoMira[1] = 0;
