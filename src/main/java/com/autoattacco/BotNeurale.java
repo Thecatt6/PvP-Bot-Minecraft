@@ -611,13 +611,15 @@ public final class BotNeurale {
 		}
 		if (mobAContatto != null) fonteMira += "+contatto";
 		boolean miraDellaRete = mobAContatto == null && (fonteMira.startsWith("rete") || fonteMira.startsWith("mira"));
+		boolean smoothCamera = mc.options.smoothCamera;
 		boolean limitaAccelerazione = provaMiraStabile != null ? provaMiraStabile : ConfigRegole.miraStabile();
 		if (miraDellaRete && limitaAccelerazione) {
-			// A distanza ravvicinata, nelle registrazioni il p95 della variazione per tick è circa 13°/6°.
-			giro[0] = MiraStabile.limitaAccelerazione(giro[0], giroPrecedenteMira[0], 14f);
-			giro[1] = MiraStabile.limitaAccelerazione(giro[1], giroPrecedenteMira[1], 6f);
+			// Il GCD quantizza la mira: consenti una variazione un po' maggiore per recuperare più in fretta.
+			giro[0] = MiraStabile.limitaAccelerazione(giro[0], giroPrecedenteMira[0],
+					MiraStabile.limiteAumento(smoothCamera, false));
+			giro[1] = MiraStabile.limitaAccelerazione(giro[1], giroPrecedenteMira[1],
+					MiraStabile.limiteAumento(smoothCamera, true));
 		}
-		boolean smoothCamera = mc.options.smoothCamera;
 		boolean mirinoPrimaPersona = !smoothCamera && mc.options.getCameraType().isFirstPerson() && p.isScoping();
 		preparaRotazione(mc.options.sensitivity().get(), smoothCamera, mirinoPrimaPersona, p.getXRot(), giro);
 		giroPrecedenteMira[0] = miraDellaRete ? giro[0] : 0f;

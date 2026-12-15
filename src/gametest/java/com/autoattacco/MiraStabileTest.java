@@ -11,6 +11,10 @@ public final class MiraStabileTest {
 
 	static void verifica() {
 		verificaInseguimenti();
+		limite(14f, MiraStabile.limiteAumento(true, false));
+		limite(6f, MiraStabile.limiteAumento(true, true));
+		limite(18f, MiraStabile.limiteAumento(false, false));
+		limite(8f, MiraStabile.limiteAumento(false, true));
 		controlla(40f, 0f, 14f, 14f);
 		controlla(40f, 14f, 14f, 28f);
 		controlla(-40f, -14f, 14f, -28f);
@@ -20,6 +24,12 @@ public final class MiraStabileTest {
 		controlla(3f, 28f, 14f, 3f);
 		controlla(-0.02f, 0.02f, 6f, -0.02f);
 		controlla(Float.NaN, 0f, 14f, 0f);
+	}
+
+	private static void limite(float atteso, float ottenuto) {
+		if (atteso != ottenuto) {
+			throw new IllegalStateException("Mira stabile: atteso limite " + atteso + ", ottenuto " + ottenuto);
+		}
 	}
 
 	private static void verificaInseguimenti() {

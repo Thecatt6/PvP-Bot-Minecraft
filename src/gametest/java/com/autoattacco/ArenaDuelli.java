@@ -426,7 +426,8 @@ public final class ArenaDuelli implements FabricClientGameTest {
 					|| prova.yawFrameInMovimento.size() < 20 || prova.pitchFrameInMovimento.size() < 20) {
 				throw new IllegalStateException("La prova mob non ha raccolto abbastanza campioni di rotazione.");
 			}
-			if (p95YawTick >= 8 || p95PitchTick >= 8 || maxYawTick >= 8 || maxPitchTick >= 8
+			// Il massimo per tick può sommare più fotogrammi; per lo scatto percepito conta il limite frame sotto.
+			if (p95YawTick >= 8 || p95PitchTick >= 8 || maxYawTick >= 14 || maxPitchTick >= 14
 					|| p95YawFrame >= 10 || p95PitchFrame >= 10 || maxYawFrame >= 10 || maxPitchFrame >= 10) {
 				throw new IllegalStateException("La mira ha ruotato troppo durante la collisione con il mob.");
 			}

@@ -4,6 +4,11 @@ package com.autoattacco;
 final class MiraStabile {
 	private MiraStabile() {}
 
+	static float limiteAumento(boolean smoothCamera, boolean verticale) {
+		if (smoothCamera) return verticale ? 6f : 14f;
+		return verticale ? 8f : 18f;
+	}
+
 	/** I limiti a 20 e 100 tick valgono solo mentre il bot orienta liberamente la visuale. */
 	static boolean insegueBersaglio(String fonte, boolean aContatto) {
 		return aContatto || (fonte != null && (fonte.contains("aggancio") || fonte.startsWith("mira")
