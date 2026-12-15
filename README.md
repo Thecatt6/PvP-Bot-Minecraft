@@ -215,6 +215,8 @@ Il **GCD fix** converte yaw e pitch in passi interi del mouse secondo la sensibi
 Anche con la rotazione fluida ogni fotogramma applica passi interi. Le correzioni inferiori a un passo
 si accumulano tra i tick. Con **Smooth Camera** i delta del bot passano nel filtro `SmoothDouble` di Minecraft,
 insieme all'eventuale movimento manuale; il bot compensa il filtro per conservare la curva temporale pianificata.
+Poi ripristina lo stato del filtro calcolato dal solo input manuale, così il movimento del bot non riappare
+nei fotogrammi successivi come inerzia artificiale.
 Senza Smooth Camera, quando usi un mirino in prima persona applica il GCD ridotto previsto dal gioco.
 A contatto con il mob bersaglio, il bot tiene la direzione se il raggio del
 mirino attraversa la hitbox. Se la perde, corregge verso un punto vicino al mirino dentro la hitbox.

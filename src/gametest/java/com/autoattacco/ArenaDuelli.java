@@ -72,7 +72,13 @@ public final class ArenaDuelli implements FabricClientGameTest {
 				: Confronto.valueOf(nomeConfronto.toUpperCase(Locale.ROOT));
 		int coppie = Integer.getInteger("autoattacco.arena.coppie", 6);
 		long seme = Long.getLong("autoattacco.arena.seme", 20261211L);
+		String smoothCameraTest = System.getProperty("autoattacco.arena.smoothCamera", "").trim();
+		if (!smoothCameraTest.isEmpty() && !smoothCameraTest.equalsIgnoreCase("true")
+				&& !smoothCameraTest.equalsIgnoreCase("false")) {
+			throw new IllegalArgumentException("smoothCameraArena deve essere true o false.");
+		}
 		if (coppie < 1) throw new IllegalArgumentException("Serve almeno una coppia di duelli.");
+		boolean smoothCameraPrima = contesto.computeOnClient(mc -> mc.options.smoothCamera);
 		if (contesto.computeOnClient(CombattimentoClassico::mondoPrivato)) {
 			throw new IllegalStateException("Il menu iniziale è stato classificato come mondo privato.");
 		}
@@ -120,6 +126,10 @@ public final class ArenaDuelli implements FabricClientGameTest {
 			return InteractionResult.PASS;
 		});
 		contesto.runOnClient(mc -> preparaModelli(confronto));
+		contesto.runOnClient(mc -> {
+			if (!smoothCameraTest.isEmpty()) mc.options.smoothCamera = Boolean.parseBoolean(smoothCameraTest);
+			System.out.println("ARENA_CONFIG smooth_camera=" + mc.options.smoothCamera);
+		});
 		var risultati = new ArrayList<RisultatoConMira>();
 
 		try (var mondo = contesto.worldBuilder().adjustSettings(s -> s.setSeed("60112026")).create()) {
@@ -145,6 +155,7 @@ public final class ArenaDuelli implements FabricClientGameTest {
 				if (BotNeurale.attivo()) BotNeurale.ferma(mc);
 				RegoleOttimali.terminaProvaClassico();
 				BotNeurale.provaMiraStabile(null);
+				mc.options.smoothCamera = smoothCameraPrima;
 			});
 		}
 		salva(risultati, confronto);

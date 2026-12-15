@@ -27,6 +27,7 @@ public abstract class MouseHandlerMixin {
 	@Unique private float autoattacco$yawPrimaFiltro;
 	@Unique private float autoattacco$pitchPrimaFiltro;
 	@Unique private boolean autoattacco$campionaFiltro;
+	@Unique private boolean autoattacco$ripristinaFiltro;
 
 	@Inject(method = "handleAccumulatedMovement", at = @At("HEAD"))
 	private void autoattacco$rotazioneFluida(CallbackInfo ci) {
@@ -49,6 +50,7 @@ public abstract class MouseHandlerMixin {
 	@Inject(method = "turnPlayer", at = @At("HEAD"))
 	private void autoattacco$usaFiltroSmoothCamera(double deltaTempo, CallbackInfo ci) {
 		Minecraft mc = Minecraft.getInstance();
+		autoattacco$ripristinaFiltro = false;
 		LocalPlayer player = mc.player;
 		autoattacco$campionaFiltro = mc.options.smoothCamera && player != null
 				&& BotNeurale.campionatoreRotazioneAttivo();
@@ -56,11 +58,16 @@ public abstract class MouseHandlerMixin {
 			autoattacco$yawPrimaFiltro = player.getYRot();
 			autoattacco$pitchPrimaFiltro = player.getXRot();
 		}
-		BotNeurale.aggiungiDeltaSmoothCamera((MouseHandlerAccessor) (Object) this, mc, deltaTempo);
+		autoattacco$ripristinaFiltro = BotNeurale.aggiungiDeltaSmoothCamera(
+				(MouseHandlerAccessor) (Object) this, mc, deltaTempo);
 	}
 
 	@Inject(method = "turnPlayer", at = @At("RETURN"))
 	private void autoattacco$campionaFiltroSmoothCamera(double deltaTempo, CallbackInfo ci) {
+		if (autoattacco$ripristinaFiltro) {
+			autoattacco$ripristinaFiltro = false;
+			BotNeurale.ripristinaStatoSmoothCamera((MouseHandlerAccessor) (Object) this);
+		}
 		if (!autoattacco$campionaFiltro) return;
 		autoattacco$campionaFiltro = false;
 		LocalPlayer player = Minecraft.getInstance().player;

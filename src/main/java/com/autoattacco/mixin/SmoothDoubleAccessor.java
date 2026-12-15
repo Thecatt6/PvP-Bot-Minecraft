@@ -10,10 +10,16 @@ import net.minecraft.util.SmoothDouble;
 public interface SmoothDoubleAccessor {
 	@Accessor("targetValue")
 	double autoattacco$getTargetValue();
+	@Accessor("targetValue")
+	void autoattacco$setTargetValue(double value);
 
 	@Accessor("remainingValue")
 	double autoattacco$getRemainingValue();
+	@Accessor("remainingValue")
+	void autoattacco$setRemainingValue(double value);
 
 	@Accessor("lastAmount")
 	double autoattacco$getLastAmount();
+	@Accessor("lastAmount")
+	void autoattacco$setLastAmount(double value);
 }

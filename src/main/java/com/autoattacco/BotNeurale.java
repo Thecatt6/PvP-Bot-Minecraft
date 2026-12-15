@@ -850,6 +850,8 @@ public final class BotNeurale {
 	/** Delta continui pianificati per Smooth Camera, che filtra i movimenti nel MouseHandler vanilla. */
 	private static final double[] gradiContinuiDaFare = new double[2], gradiContinuiFatti = new double[2];
 	private static final RotazioneMouse.DeltaPendente deltaSmoothCameraPendente = new RotazioneMouse.DeltaPendente();
+	/** Stato SmoothDouble che risulterebbe dal solo input umano del fotogramma. */
+	private static RotazioneMouse.StatoSmooth statoSmoothFisicoX, statoSmoothFisicoY;
 	private static final double[] residuoMira = new double[2];
 	private static double scalaMouse;
 	private static final float[] frazioneRotazione = new float[2];
@@ -977,29 +979,32 @@ public final class BotNeurale {
 	}
 
 	/** Aggiunge al delta reale il movimento del bot, così MouseHandler lo passa dal proprio SmoothDouble. */
-	public static void aggiungiDeltaSmoothCamera(MouseHandlerAccessor mouse, Minecraft mc, double deltaTempo) {
+	public static boolean aggiungiDeltaSmoothCamera(MouseHandlerAccessor mouse, Minecraft mc, double deltaTempo) {
+		statoSmoothFisicoX = statoSmoothFisicoY = null;
 		if (!attivo || presoIo || !deltaSmoothCameraPendente.daApplicare()) {
 			deltaSmoothCameraPendente.azzera();
-			return;
+			return false;
 		}
 		if (!mc.options.smoothCamera) {
 			applicaDeltaSmoothCameraDiretto(mc.player);
-			return;
+			return false;
 		}
 		if (deltaSmoothCameraPendente.vuoto()
 				|| !Double.isFinite(scalaMouse) || scalaMouse <= 0) {
 			deltaSmoothCameraPendente.azzera();
-			return;
+			return false;
 		}
 		double tempo = deltaTempo * scalaMouse;
-		if (!Double.isFinite(tempo) || tempo <= 0) return; // SmoothDouble non applica rotazione con dt nullo
+		if (!Double.isFinite(tempo) || tempo <= 0) return false; // SmoothDouble non applica rotazione con dt nullo
 
 		RotazioneMouse.StatoSmooth statoX = statoSmooth(mouse.autoattacco$getSmoothTurnX());
 		RotazioneMouse.StatoSmooth statoY = statoSmooth(mouse.autoattacco$getSmoothTurnY());
-		double deltaFisicoX = RotazioneMouse.filtraSmooth(statoX,
-				mouse.autoattacco$getAccumulatedDX() * scalaMouse, tempo).delta();
-		double deltaFisicoY = RotazioneMouse.filtraSmooth(statoY,
-				mouse.autoattacco$getAccumulatedDY() * scalaMouse, tempo).delta();
+		RotazioneMouse.PassoSmooth passoFisicoX = RotazioneMouse.filtraSmooth(statoX,
+				mouse.autoattacco$getAccumulatedDX() * scalaMouse, tempo);
+		RotazioneMouse.PassoSmooth passoFisicoY = RotazioneMouse.filtraSmooth(statoY,
+				mouse.autoattacco$getAccumulatedDY() * scalaMouse, tempo);
+		double deltaFisicoX = passoFisicoX.delta();
+		double deltaFisicoY = passoFisicoY.delta();
 		boolean invertiX = mc.options.invertMouseX().get();
 		boolean invertiY = mc.options.invertMouseY().get();
 		double segnoX = invertiX ? -1 : 1;
@@ -1015,16 +1020,36 @@ public final class BotNeurale {
 		double deltaUscitaY = deltaFisicoY + deltaBotY / (0.15F * segnoY);
 		double ingressoX = RotazioneMouse.ingressoPerDeltaSmooth(statoX, deltaUscitaX, tempo);
 		double ingressoY = RotazioneMouse.ingressoPerDeltaSmooth(statoY, deltaUscitaY, tempo);
-		if (!Double.isFinite(ingressoX) || !Double.isFinite(ingressoY)) return;
+		if (!Double.isFinite(ingressoX) || !Double.isFinite(ingressoY)) return false;
 		mouse.autoattacco$setAccumulatedDX(ingressoX / scalaMouse);
 		mouse.autoattacco$setAccumulatedDY(ingressoY / scalaMouse);
+		// La camera usa l'uscita combinata, ma l'input sintetico del bot non deve lasciare inerzia nel filtro:
+		// altrimenti SmoothDouble la riemette nei fotogrammi successivi e la mira accelera senza controllo.
+		statoSmoothFisicoX = passoFisicoX.stato();
+		statoSmoothFisicoY = passoFisicoY.stato();
 		deltaSmoothCameraPendente.azzera();
+		return true;
+	}
+
+	/** Ripristina l'inerzia che il filtro vanilla avrebbe avuto elaborando solo il movimento manuale. */
+	public static void ripristinaStatoSmoothCamera(MouseHandlerAccessor mouse) {
+		if (statoSmoothFisicoX == null || statoSmoothFisicoY == null) return;
+		impostaStatoSmooth(mouse.autoattacco$getSmoothTurnX(), statoSmoothFisicoX);
+		impostaStatoSmooth(mouse.autoattacco$getSmoothTurnY(), statoSmoothFisicoY);
+		statoSmoothFisicoX = statoSmoothFisicoY = null;
 	}
 
 	private static RotazioneMouse.StatoSmooth statoSmooth(net.minecraft.util.SmoothDouble filtro) {
 		SmoothDoubleAccessor accessor = (SmoothDoubleAccessor) (Object) filtro;
 		return new RotazioneMouse.StatoSmooth(accessor.autoattacco$getTargetValue(),
 				accessor.autoattacco$getRemainingValue(), accessor.autoattacco$getLastAmount());
+	}
+
+	private static void impostaStatoSmooth(net.minecraft.util.SmoothDouble filtro, RotazioneMouse.StatoSmooth stato) {
+		SmoothDoubleAccessor accessor = (SmoothDoubleAccessor) (Object) filtro;
+		accessor.autoattacco$setTargetValue(stato.targetValue());
+		accessor.autoattacco$setRemainingValue(stato.remainingValue());
+		accessor.autoattacco$setLastAmount(stato.lastAmount());
 	}
 
 	public static boolean campionatoreRotazioneAttivo() {

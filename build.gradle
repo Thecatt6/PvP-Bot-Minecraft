@@ -23,6 +23,7 @@ loom {
 			vmArg "-Dautoattacco.arena.modelli=${providers.gradleProperty('modelliArena').getOrElse(file('../modelli').absolutePath)}"
 			vmArg "-Dautoattacco.arena.coppie=${providers.gradleProperty('coppieArena').getOrElse('6')}"
 			vmArg "-Dautoattacco.arena.seme=${providers.gradleProperty('semeArena').getOrElse('20261211')}"
+			vmArg "-Dautoattacco.arena.smoothCamera=${providers.gradleProperty('smoothCameraArena').getOrElse('')}"
 			vmArg "-Dautoattacco.arena.confrontoMira=${providers.gradleProperty('confrontoMiraArena').getOrElse('false')}"
 			vmArg "-Dautoattacco.arena.confrontoDistanza=${providers.gradleProperty('confrontoDistanzaArena').getOrElse('false')}"
 			vmArg "-Dautoattacco.arena.confronto=${providers.gradleProperty('confrontoArena').getOrElse('')}"

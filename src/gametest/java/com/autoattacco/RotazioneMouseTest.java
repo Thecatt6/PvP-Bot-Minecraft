@@ -55,12 +55,22 @@ public final class RotazioneMouseTest {
 
 	private static void verificaFiltroSmoothCamera() {
 		double fattore = RotazioneMouse.prepara(0.5, true, false).fattore();
-		SmoothDouble filtro = new SmoothDouble();
-		RotazioneMouse.StatoSmooth stato = new RotazioneMouse.StatoSmooth(0, 0, 0);
 		double tempo = fattore / 60.0;
 		double[] mano = {0.4, -0.2, 0, 0.7, -0.5, 0};
 		double[] bot = {1.5, 0.8, -0.4, -2.0, 0.3, 0};
 		for (int frame = 0; frame < bot.length; frame++) {
+			// Ricostruisce il filtro con il solo input manuale precedente: è lo stato che il client
+			// deve mantenere dopo aver mostrato anche il delta del bot nel fotogramma precedente.
+			SmoothDouble filtro = new SmoothDouble();
+			RotazioneMouse.StatoSmooth stato = new RotazioneMouse.StatoSmooth(0, 0, 0);
+			for (int precedente = 0; precedente < frame; precedente++) {
+				RotazioneMouse.PassoSmooth passoManuale = RotazioneMouse.filtraSmooth(stato,
+						mano[precedente] * fattore, tempo);
+				double movimentoManuale = filtro.getNewDeltaValue(mano[precedente] * fattore, tempo);
+				richiedi(vicino(movimentoManuale, passoManuale.delta()),
+					"Lo stato manuale di Smooth Camera diverge al fotogramma " + precedente + ".");
+				stato = passoManuale.stato();
+			}
 			boolean inverti = frame % 2 == 1;
 			double segno = inverti ? -1 : 1;
 			RotazioneMouse.PassoSmooth previsioneMano = RotazioneMouse.filtraSmooth(stato,
@@ -75,7 +85,9 @@ public final class RotazioneMouseTest {
 			richiedi(vicino(reale, richiestoFiltro) && vicino(reale, passo.delta())
 					&& vicino(movimentoCamera, atteso),
 				"Smooth Camera non conserva mira e input manuale al fotogramma " + frame + ".");
-			stato = passo.stato();
+			// In produzione, al RETURN di turnPlayer si ripristina questo stato manuale, non quello
+			// sintetico (passo.stato()), altrimenti il residuo del bot si ripete e accelera la visuale.
+			stato = previsioneMano.stato();
 		}
 	}
 
