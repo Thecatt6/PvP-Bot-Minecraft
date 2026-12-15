@@ -4,6 +4,7 @@ import java.util.concurrent.ThreadLocalRandom;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 
 /**
@@ -75,6 +76,8 @@ public final class RegolePvP {
 	/** L'avversario a cui si applicano le regole, o null. */
 	public static Player avversario(Minecraft mc) {
 		if (!Impostazioni.regoleAttive() || mc.player == null) return null;
+		Entity mirato = Bersagli.bersaglioMirato(mc, true);
+		if (mirato instanceof Player giocatore) return giocatore;
 		return Bersagli.primoValido(Bersagli.giocatoriVicini(mc, RAGGIO),
 				g -> Bersagli.giocatoreValido(mc, g) && mc.player.hasLineOfSight(g));
 	}
