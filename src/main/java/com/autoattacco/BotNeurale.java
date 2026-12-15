@@ -914,11 +914,14 @@ public final class BotNeurale {
 		float pitchPrima = campionatore == null ? 0f : p.getXRot();
 		if (!vuota) {
 			float t = mc.getDeltaTracker().getGameTimeDeltaPartialTick(true);
+			// La modalità di rotazione è fissata in preparaRotazione per tutto il tick; non cambiarne
+			// il profilo temporale a metà se l'opzione Smooth Camera viene modificata durante il movimento.
+			boolean smoothCamera = rotazioneContinua;
 			float frazioneYaw = frazioneRotazione[0] = Mth.clamp(
-					reteMira == null ? t : reteMira.frazioneFotogrammi(0, t, mc.options.smoothCamera),
+					reteMira == null ? t : reteMira.frazioneFotogrammi(0, t, smoothCamera),
 					frazioneRotazione[0], 1f);
 			float frazionePitch = frazioneRotazione[1] = Mth.clamp(
-					reteMira == null ? t : reteMira.frazioneFotogrammi(1, t, mc.options.smoothCamera),
+					reteMira == null ? t : reteMira.frazioneFotogrammi(1, t, smoothCamera),
 					frazioneRotazione[1], 1f);
 			if (rotazioneContinua) applicaContinua(p, frazioneYaw, frazionePitch);
 			else applicaParziale(p, Math.round(passiDaFare[0] * frazioneYaw),
