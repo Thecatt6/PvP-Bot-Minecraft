@@ -39,6 +39,11 @@ public final class BotNeurale {
 	private BotNeurale() {
 	}
 
+	@FunctionalInterface
+	interface CampionatoreRotazioneFrame {
+		void campiona(float yaw, float pitch);
+	}
+
 	// ===== Impostazioni =====
 
 	/** true = sceglie a caso secondo le probabilità della rete (più umano). false = soglia 0.5. */
@@ -118,6 +123,8 @@ public final class BotNeurale {
 	private static int posStoria;
 	private static final float[] giroPrecedenteMira = new float[2];
 	private static Boolean provaMiraStabile;
+	// Attivo solo quando un GameTest raccoglie i delta applicati a ogni fotogramma.
+	private static CampionatoreRotazioneFrame campionatoreRotazioneFrame;
 	// Tasti si/no scelti al tick prima (per tenerli premuti come te, non a scatti)
 	private static final float[] statoTasti = new float[Osservazione.AZIONI_SI_NO];
 	// Chi ha deciso la mira in questo tick (per il diario)
@@ -136,6 +143,10 @@ public final class BotNeurale {
 
 	static void provaMiraStabile(Boolean attiva) {
 		provaMiraStabile = attiva;
+	}
+
+	static void campionatoreRotazioneFrame(CampionatoreRotazioneFrame campionatore) {
+		campionatoreRotazioneFrame = campionatore;
 	}
 
 	static Random casuale() {
@@ -893,13 +904,21 @@ public final class BotNeurale {
 		boolean vuota = rotazioneContinua
 				? gradiContinuiDaFare[0] == 0 && gradiContinuiDaFare[1] == 0
 				: passiDaFare[0] == 0 && passiDaFare[1] == 0;
-		if (!attivo || presoIo || p == null || !p.isAlive() || vuota) return;
+		if (!attivo || presoIo || p == null || !p.isAlive()) return;
 		if (mc.gui.screen() != null && !giocaConMenu(mc)) return;
-		float t = mc.getDeltaTracker().getGameTimeDeltaPartialTick(true);
-		frazioneRotazione = Mth.clamp(t, frazioneRotazione, 1f);
-		if (rotazioneContinua) applicaContinua(p, frazioneRotazione);
-		else applicaParziale(p, Math.round(passiDaFare[0] * frazioneRotazione),
-				Math.round(passiDaFare[1] * frazioneRotazione));
+		CampionatoreRotazioneFrame campionatore = campionatoreRotazioneFrame;
+		float yawPrima = campionatore == null ? 0f : p.getYRot();
+		float pitchPrima = campionatore == null ? 0f : p.getXRot();
+		if (!vuota) {
+			float t = mc.getDeltaTracker().getGameTimeDeltaPartialTick(true);
+			frazioneRotazione = Mth.clamp(t, frazioneRotazione, 1f);
+			if (rotazioneContinua) applicaContinua(p, frazioneRotazione);
+			else applicaParziale(p, Math.round(passiDaFare[0] * frazioneRotazione),
+					Math.round(passiDaFare[1] * frazioneRotazione));
+		}
+		if (campionatore != null) {
+			campionatore.campiona(Mth.wrapDegrees(p.getYRot() - yawPrima), p.getXRot() - pitchPrima);
+		}
 	}
 
 	/** Fa il resto della rotazione del tick scorso (se la rotazione fluida non l'ha già finita). */

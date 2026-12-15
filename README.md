@@ -209,8 +209,9 @@ mirino attraversa la hitbox. Se la perde, corregge verso un punto vicino al miri
 Una sovrapposizione laterale dei corpi non blocca il riaggancio; lo yaw resta fermo solo quando gli occhi
 sono sopra l'impronta orizzontale del mob, dove la direzione orizzontale è ambigua.
 
-**Mira stabile** è disattivata di base: nel confronto in arena su 12 duelli ha ridotto i tick col bersaglio
-nel mirino e le vittorie. Limita la partenza e le inversioni dei giri decisi dalla rete; resta disponibile
+**Mira stabile** è disattivata di base. Nei confronti in arena il filtro riduce alcuni picchi per fotogramma,
+ma non ha ancora dimostrato un vantaggio costante su vittorie e danno; anche i tick col bersaglio nel mirino
+cambiano tra i blocchi di semi. Limita la partenza e le inversioni dei giri decisi dalla rete; resta disponibile
 dal menu del bot o impostando `mira_stabile=true` in `regole_ottimali.properties`. Se hai già un file di
 configurazione, il suo valore salvato prevale sul nuovo valore iniziale: imposta `mira_stabile=false` per
 provare il comportamento predefinito aggiornato.
@@ -308,9 +309,13 @@ Per il confronto in arena lancia questo comando dalla cartella `codice`. Usa il 
 bash gradlew runClientGameTest -PcoppieArena=12
 ```
 
-Il CSV riporta anche il 95° percentile della rotazione effettiva del client per tick, separato per yaw
-e pitch. Leggilo insieme ai tick con l'avversario nel mirino e al danno inflitto per confrontare
-precisione, movimenti bruschi e risultato del duello.
+Il CSV riporta le rotazioni per tick e per fotogramma. Il test usa tre stili automatici non reattivi e la
+modalità Solo regole: è un confronto di regressione, non una stima del risultato contro persone o di altri
+profili di gioco. Le metriche `*_gradi_tick` descrivono i cambi di direzione fra tick; quelle `*_frame`
+descrivono gli scatti fra fotogrammi. `frame_in_movimento_percento`
+conta i fotogrammi con una rotazione del bot, mentre i percentili `frame_nonzero` considerano solo i
+fotogrammi in cui quell'asse si è mosso. Leggile insieme alla quota di tick con l'avversario nel mirino
+e al danno inflitto: una mira più fluida deve mantenere o migliorare la precisione.
 
 Per confrontare **Mira stabile** con la mira originale mantenendo la stessa tattica, aggiungi
 `-PconfrontoMiraArena=true`. Trovi i risultati in `arena-confronto-mira.csv`, con il 95° percentile

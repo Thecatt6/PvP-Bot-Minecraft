@@ -366,6 +366,7 @@ public final class ArenaDuelli implements FabricClientGameTest {
 			round = new Round(s, giocatore, coppia, hotbar);
 			return round.avversario.getUUID();
 		});
+		Round rounde = round;
 		try {
 			contesto.waitFor(mc -> pronto(mc, rivale, hotbar), 160);
 			server.waitFor(s -> round.bot.connection.hasClientLoaded(), 100);
@@ -378,6 +379,9 @@ public final class ArenaDuelli implements FabricClientGameTest {
 					selezionaModelloHotbar(candidato);
 				}
 				BotNeurale.provaMiraStabile(confronto == Confronto.MIRA ? candidato : null);
+				BotNeurale.campionatoreRotazioneFrame((yaw, pitch) -> {
+					if (rounde.iniziato && rounde.risultato == null) rounde.rilevaRotazioneFotogramma(yaw, pitch);
+				});
 				RegoleOttimali.provaDistanzaDuello(confronto == Confronto.DISTANZA ? candidato : null);
 				RegoleOttimali.provaMiraApertura(confronto == Confronto.APERTURA ? candidato : null);
 				RegoleOttimali.provaClicSincrono(confronto == Confronto.CLIC ? candidato : null);
@@ -395,16 +399,22 @@ public final class ArenaDuelli implements FabricClientGameTest {
 			});
 			String variante = candidato ? confronto.candidato : confronto.riferimento;
 			RisultatoConMira misurato = contesto.computeOnClient(mc -> new RisultatoConMira(esito, variante,
-					round.rotazioniYaw.size(), percentile95(round.rotazioniYaw), percentile95(round.rotazioniPitch),
-					percentile95(round.variazioniYaw), percentile95(round.variazioniPitch), round.primoMirino, ClicDuello.misure(),
-					seme, hotbar ? round.misureHotbar() : null));
+					rounde.rotazioniYaw.size(), percentile95(rounde.rotazioniYaw), percentile95(rounde.rotazioniPitch),
+					percentile95(rounde.variazioniYaw), percentile95(rounde.variazioniPitch), rounde.primoMirino, ClicDuello.misure(),
+					seme, rounde.misureFotogramma(), hotbar ? rounde.misureHotbar() : null));
+				if (misurato.fotogramma().campioni() == 0) {
+					throw new IllegalStateException("L'arena non ha campionato la rotazione per fotogramma.");
+				}
 			if (hotbar && misurato.hotbar().tick() == 0) {
 				throw new IllegalStateException("La prova hotbar non ha campionato il client.");
 			}
 			System.out.println("ARENA_ROUND " + misurato.csv());
 			return misurato;
 		} finally {
-			contesto.runOnClient(BotNeurale::ferma);
+			contesto.runOnClient(mc -> {
+				BotNeurale.campionatoreRotazioneFrame(null);
+				BotNeurale.ferma(mc);
+			});
 			togliRivale(server);
 		}
 	}
@@ -441,7 +451,9 @@ public final class ArenaDuelli implements FabricClientGameTest {
 		righe.add("coppia,variante,avversario,esito,tick,danno_inflitto,danno_ricevuto,contatti_client,tick_mirino,"
 				+ "campioni_rotazione,p95_yaw_gradi_tick,p95_pitch_gradi_tick,p95_variazione_yaw,p95_variazione_pitch,"
 				+ "tick_primo_colpo_dato,tick_primo_colpo_preso,tick_distanza_sotto_1_4,tick_client_primo_mirino,"
-				+ "clic_sync_intenzioni,clic_sync_inviati,clic_sync_fuori_mirino,seme_bot"
+				+ "clic_sync_intenzioni,clic_sync_inviati,clic_sync_fuori_mirino,seme_bot,"
+				+ "campioni_frame,frame_in_movimento_percento,p95_yaw_frame_nonzero_gradi,p95_pitch_frame_nonzero_gradi,"
+				+ "p95_variazione_yaw_frame_gradi,p95_variazione_pitch_frame_gradi"
 				+ (confronto == Confronto.HOTBAR
 						? ",tick_client_hotbar,cambi_slot,tick_canna_in_mano,tick_3_12_blocchi,tick_canna_3_12_blocchi,lanci_canna"
 						: ""));
@@ -463,13 +475,13 @@ public final class ArenaDuelli implements FabricClientGameTest {
 
 	private record RisultatoConMira(Risultato esito, String variante, int campioni, float p95Yaw, float p95Pitch,
 	                                float p95VariazioneYaw, float p95VariazionePitch, int primoMirino,
-	                                ClicDuello.Misure clic, long seme, MisureHotbar hotbar) {
+	                                ClicDuello.Misure clic, long seme, MisureFotogramma fotogramma, MisureHotbar hotbar) {
 		String csv() {
 			return esito.csv(variante) + "," + campioni + "," + misura(p95Yaw) + "," + misura(p95Pitch)
 					+ "," + misura(p95VariazioneYaw) + "," + misura(p95VariazionePitch)
 					+ "," + tickColpo(esito.primoColpoDato()) + "," + tickColpo(esito.primoColpoPreso()) + ","
 					+ esito.tickTroppoVicino() + "," + tickColpo(primoMirino) + ","
-					+ clic.intenti() + "," + clic.clicEmessi() + "," + clic.mirinoPerso() + "," + seme
+					+ clic.intenti() + "," + clic.clicEmessi() + "," + clic.mirinoPerso() + "," + seme + "," + fotogramma.csv()
 					+ (hotbar == null ? "" : "," + hotbar.csv());
 		}
 
@@ -479,6 +491,20 @@ public final class ArenaDuelli implements FabricClientGameTest {
 
 		private static String tickColpo(int valore) {
 			return valore < 0 ? "" : Integer.toString(valore);
+		}
+	}
+
+	private record MisureFotogramma(int campioni, int inMovimento, float p95YawInMovimento, float p95PitchInMovimento,
+	                                float p95VariazioneYaw, float p95VariazionePitch) {
+		String csv() {
+			String percentuale = campioni == 0 ? ""
+					: String.format(Locale.ROOT, "%.2f", 100.0 * inMovimento / campioni);
+			return campioni + "," + percentuale + "," + misura(p95YawInMovimento) + "," + misura(p95PitchInMovimento)
+					+ "," + misura(p95VariazioneYaw) + "," + misura(p95VariazionePitch);
+		}
+
+		private static String misura(float valore) {
+			return Float.isFinite(valore) ? String.format(Locale.ROOT, "%.2f", valore) : "";
 		}
 	}
 
@@ -551,8 +577,12 @@ public final class ArenaDuelli implements FabricClientGameTest {
 		private final ArrayList<Float> rotazioniYaw = new ArrayList<>();
 		private final ArrayList<Float> rotazioniPitch = new ArrayList<>();
 		private final ArrayList<Float> variazioniYaw = new ArrayList<>(), variazioniPitch = new ArrayList<>();
+		private final ArrayList<Float> yawFotogrammaInMovimento = new ArrayList<>(), pitchFotogrammaInMovimento = new ArrayList<>();
+		private final ArrayList<Float> variazioniYawFotogramma = new ArrayList<>(), variazioniPitchFotogramma = new ArrayList<>();
 		private float yawPrima = Float.NaN, pitchPrima;
 		private float giroYawPrima = Float.NaN, giroPitchPrima;
+		private float yawFotogrammaPrima = Float.NaN, pitchFotogrammaPrima;
+		private int campioniFotogramma, fotogrammiInMovimento;
 		private int primoMirino = -1;
 		private int slotPrecedente, tickHotbar, cambiSlot, tickCanna, tickMediaDistanza, tickCannaMediaDistanza;
 
@@ -595,6 +625,26 @@ public final class ArenaDuelli implements FabricClientGameTest {
 			}
 			yawPrima = yaw;
 			pitchPrima = pitch;
+		}
+
+		private void rilevaRotazioneFotogramma(float yaw, float pitch) {
+			float assolutoYaw = Math.abs(yaw), assolutoPitch = Math.abs(pitch);
+			campioniFotogramma++;
+			if (assolutoYaw > 0.0001f) yawFotogrammaInMovimento.add(assolutoYaw);
+			if (assolutoPitch > 0.0001f) pitchFotogrammaInMovimento.add(assolutoPitch);
+			if (assolutoYaw > 0.0001f || assolutoPitch > 0.0001f) fotogrammiInMovimento++;
+			if (Float.isFinite(yawFotogrammaPrima)) {
+				variazioniYawFotogramma.add(Math.abs(yaw - yawFotogrammaPrima));
+				variazioniPitchFotogramma.add(Math.abs(pitch - pitchFotogrammaPrima));
+			}
+			yawFotogrammaPrima = yaw;
+			pitchFotogrammaPrima = pitch;
+		}
+
+		private MisureFotogramma misureFotogramma() {
+			return new MisureFotogramma(campioniFotogramma, fotogrammiInMovimento,
+					percentile95(yawFotogrammaInMovimento), percentile95(pitchFotogrammaInMovimento),
+					percentile95(variazioniYawFotogramma), percentile95(variazioniPitchFotogramma));
 		}
 
 		private void rilevaHotbar(Minecraft mc) {
