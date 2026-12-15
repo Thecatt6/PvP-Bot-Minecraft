@@ -140,6 +140,12 @@ in un altro slot il bot non la prendeva più. Per questo `allena.py` in allename
 slot (contenuto, slot in mano e slot scelto si spostano insieme), e così la rete impara a cercare la canna, la
 spada o il cibo ovunque siano. `--hotbar-fissa` torna al comportamento vecchio. Serve riallenare il modello.
 
+Per provare una variante che **non vede lo slot attualmente selezionato né l'oggetto in mano**, aggiungi
+`--nascondi-hotbar-attuale` ad `allena.py`: la rete deve basarsi sul contenuto dei singoli slot. È sperimentale;
+con le registrazioni disponibili ha migliorato le scelte della canna, ma ha ridotto precisione di mira e frequenza
+dei clic nella prova su sessioni escluse dall'allenamento. Tieni il modello normale come riferimento e confrontali
+con `-PconfrontoArena=hotbar` prima di usare la variante.
+
 ### Clic a vuoto
 
 Senza nessun bersaglio entro 6 blocchi e con il mirino sul nulla, il bot lascia passare solo il 5% dei clic
@@ -156,6 +162,7 @@ python valuta.py --modello modello.json --sessione test/A.csv test/B.csv
 
 Il simulatore riproduce le osservazioni registrate e confronta mira, pause e frequenza dei comandi.
 Lo slot corrente e l'oggetto in mano seguono le scelte del bot. Per i tasti opposti applica la stessa precedenza del client.
+Il riepilogo della hotbar distingue il passaggio alla canna, il ritorno a un altro oggetto e il ritorno allo slot precedente dopo un solo tick.
 Per verificare le reazioni di Minecraft, il movimento e i risultati del combattimento serve l'arena locale.
 
 Se vuoi calibrare, usa un gruppo di registrazioni distinto da quello di prova. Le opzioni di
@@ -315,6 +322,17 @@ Per confrontare **Clic sincronizzato**, usa `-PconfrontoArena=clic`. In
 `arena-confronto-clic.csv` trovi le intenzioni, i clic inviati e i tentativi scartati al controllo del
 mirino. Puoi cambiare il seme delle decisioni del bot con `-PsemeArena=20261220`. Ogni coppia usa
 lo stesso seme per entrambe le versioni.
+
+Per confrontare la **hotbar di due reti** in modalità **Solo rete**, indica una cartella locale con
+`modello.json` come riferimento, `modello-candidato.json` come candidato e i file condivisi
+`mira.json` e `regole_ottimali.properties`.
+
+```bash
+bash gradlew runClientGameTest -PconfrontoArena=hotbar -PmodelliArena=/percorso/modelli -PcoppieArena=6
+```
+
+Il bot parte con la spada nello slot 1 e la canna nello slot 2. Il report `arena-confronto-hotbar.csv`
+include i cambi di slot, i tick con la canna in mano e i lanci della canna rilevati dal server.
 
 ## Limiti onesti
 

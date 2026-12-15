@@ -34,6 +34,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.projectile.FishingHook;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
@@ -42,12 +43,13 @@ import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.EntityHitResult;
 
-/** Duelli con spada e ricarica classica nel mondo locale del test Fabric. */
+/** Duelli con ricarica classica nel mondo locale del test Fabric. */
 public final class ArenaDuelli implements FabricClientGameTest {
 	private static final int TICK_LIMITE = 280;
 	private static final int ALTEZZA = 120;
 	private static final double CENTRO = 8.5;
 	private static final double VITA_INIZIALE = 20;
+	private static final String MODELLO_CANDIDATO = "modello-candidato.json";
 
 	private volatile Round round;
 
@@ -102,6 +104,7 @@ public final class ArenaDuelli implements FabricClientGameTest {
 			corrente.tickClient++;
 			if (mc.gui.screen() == null) corrente.senzaMenu++;
 			corrente.rilevaRotazione(mc);
+			if (corrente.hotbar) corrente.rilevaHotbar(mc);
 			if (mc.hitResult instanceof EntityHitResult hit
 					&& hit.getEntity().getUUID().equals(corrente.avversario.getUUID())) {
 				corrente.mirino++;
@@ -114,7 +117,7 @@ public final class ArenaDuelli implements FabricClientGameTest {
 					&& bersaglio.getUUID().equals(corrente.avversario.getUUID())) corrente.attacchiClient++;
 			return InteractionResult.PASS;
 		});
-		contesto.runOnClient(mc -> preparaModelli());
+		contesto.runOnClient(mc -> preparaModelli(confronto));
 		var risultati = new ArrayList<RisultatoConMira>();
 
 		try (var mondo = contesto.worldBuilder().adjustSettings(s -> s.setSeed("60112026")).create()) {
@@ -123,7 +126,7 @@ public final class ArenaDuelli implements FabricClientGameTest {
 			UUID giocatore = contesto.computeOnClient(mc -> mc.player.getUUID());
 			server.runOnServer(s -> preparaArena(s, giocatore));
 			verificaProfiloLocale(contesto, server, giocatore);
-			verificaArena(contesto, server, giocatore);
+			verificaArena(contesto, server, giocatore, confronto != Confronto.HOTBAR);
 			for (int i = 0; i < coppie; i++) {
 				int coppia = i + 1;
 				boolean candidatoPrima = i % 2 != 0;
@@ -145,10 +148,15 @@ public final class ArenaDuelli implements FabricClientGameTest {
 		salva(risultati, confronto);
 	}
 
-	private static void preparaModelli() {
+	private static void preparaModelli(Confronto confronto) {
 		Path origine = Path.of(System.getProperty("autoattacco.arena.modelli"));
 		Path destinazione = BotNeurale.fileModello().getParent();
+		Impostazioni.Modalita modalita = confronto == Confronto.HOTBAR
+				? Impostazioni.Modalita.SOLO_RETE : Impostazioni.Modalita.SOLO_REGOLE;
 		try {
+			if (confronto == Confronto.HOTBAR && !Files.isRegularFile(origine.resolve(MODELLO_CANDIDATO))) {
+				throw new IllegalArgumentException("La prova hotbar richiede " + origine.resolve(MODELLO_CANDIDATO));
+			}
 			Files.createDirectories(destinazione);
 			for (String nome : new String[] {"modello.json", "mira.json"}) {
 				Files.copy(origine.resolve(nome), destinazione.resolve(nome), StandardCopyOption.REPLACE_EXISTING);
@@ -163,7 +171,7 @@ public final class ArenaDuelli implements FabricClientGameTest {
 			}
 			Properties impostazioni = new Properties();
 			impostazioni.setProperty("combattimento18", "true");
-			impostazioni.setProperty("modalita", "SOLO_REGOLE");
+			impostazioni.setProperty("modalita", modalita.name());
 			try (var out = Files.newBufferedWriter(destinazione.resolve("impostazioni.properties"))) {
 				impostazioni.store(out, "Impostazioni dell'arena locale");
 			}
@@ -171,9 +179,24 @@ public final class ArenaDuelli implements FabricClientGameTest {
 		} catch (IOException e) {
 			throw new UncheckedIOException("Impossibile preparare i modelli e le regole dell'arena.", e);
 		}
-		if (!Impostazioni.combattimento18() || !Impostazioni.soloRegole()) {
-			throw new IllegalStateException("L'arena richiede il combattimento 1.8 in modalità Solo regole.");
+		if (!Impostazioni.combattimento18() || Impostazioni.modalita() != modalita) {
+			throw new IllegalStateException("L'arena richiede il combattimento 1.8 in modalità " + modalita.nome);
 		}
+	}
+
+	private static void selezionaModelloHotbar(boolean candidato) {
+		Path origine = Path.of(System.getProperty("autoattacco.arena.modelli"));
+		Path destinazione = BotNeurale.fileModello();
+		Path modello = origine.resolve(candidato ? MODELLO_CANDIDATO : "modello.json");
+		try {
+			Files.copy(modello, destinazione, StandardCopyOption.REPLACE_EXISTING);
+			if (Files.mismatch(modello, destinazione) != -1) {
+				throw new IOException("Il modello copiato non corrisponde a " + modello);
+			}
+		} catch (IOException e) {
+			throw new UncheckedIOException("Impossibile selezionare il modello per la prova hotbar.", e);
+		}
+		System.out.println("ARENA_MODEL " + modello.getFileName());
 	}
 
 	private static void preparaArena(MinecraftServer server, UUID giocatore) {
@@ -227,17 +250,19 @@ public final class ArenaDuelli implements FabricClientGameTest {
 				.getAttributeValue(Attributes.ATTACK_SPEED) - velocitaBase) < 0.001, 80);
 	}
 
-	private void verificaArena(ClientGameTestContext contesto, TestServerContext server, UUID giocatore) {
+	private void verificaArena(ClientGameTestContext contesto, TestServerContext server, UUID giocatore,
+	                           boolean verificaClicSincronizzato) {
 		UUID rivale = server.computeOnServer(s -> {
-			round = new Round(s, giocatore, 1);
-			Round.prepara(round.bot, round.avversario.getZ() - 2.25, 0);
+			round = new Round(s, giocatore, 1, false);
+			Round.prepara(round.bot, round.avversario.getZ() - 2.25, 0, false);
 			return round.avversario.getUUID();
 		});
 		try {
-			contesto.waitFor(mc -> pronto(mc, rivale) && mc.hitResult instanceof EntityHitResult hit
+			contesto.waitFor(mc -> pronto(mc, rivale, false) && mc.hitResult instanceof EntityHitResult hit
 					&& hit.getEntity().getUUID().equals(rivale), 160);
 			contesto.waitTicks(22);
 			verificaAssenzaRicarica(server);
+			if (!verificaClicSincronizzato) return; // Il clic sincronizzato richiede la modalità Solo regole.
 			contesto.runOnClient(mc -> {
 				var p = mc.player;
 				var bersaglio = mc.level.getPlayerByUUID(rivale);
@@ -334,23 +359,31 @@ public final class ArenaDuelli implements FabricClientGameTest {
 
 	private RisultatoConMira gioca(ClientGameTestContext contesto, TestServerContext server, UUID giocatore,
 	                        int coppia, boolean candidato, Confronto confronto, long seme) {
+		boolean hotbar = confronto == Confronto.HOTBAR;
 		contesto.waitFor(mc -> mc.player != null && mc.player.isAlive(), 100);
 		UUID rivale = server.computeOnServer(s -> {
-			round = new Round(s, giocatore, coppia);
+			round = new Round(s, giocatore, coppia, hotbar);
 			return round.avversario.getUUID();
 		});
 		try {
-			contesto.waitFor(mc -> pronto(mc, rivale), 160);
+			contesto.waitFor(mc -> pronto(mc, rivale, hotbar), 160);
 			server.waitFor(s -> round.bot.connection.hasClientLoaded(), 100);
 			contesto.waitTicks(22);
 			contesto.runOnClient(mc -> {
+				if (hotbar) {
+					if (Impostazioni.modalita() != Impostazioni.Modalita.SOLO_RETE || !pronto(mc, rivale, true)) {
+						throw new IllegalStateException("Modalità o dotazione iniziale errata nella prova hotbar.");
+					}
+					selezionaModelloHotbar(candidato);
+				}
 				BotNeurale.provaMiraStabile(confronto == Confronto.MIRA ? candidato : null);
 				RegoleOttimali.provaDistanzaDuello(confronto == Confronto.DISTANZA ? candidato : null);
 				RegoleOttimali.provaMiraApertura(confronto == Confronto.APERTURA ? candidato : null);
 				RegoleOttimali.provaClicSincrono(confronto == Confronto.CLIC ? candidato : null);
 				avviaBot(mc, confronto != Confronto.TEMPISMO || candidato, seme);
+				if (hotbar) round.iniziato = true; // Include la prima scelta dello slot dopo l'avvio.
 			});
-			server.runOnServer(s -> round.iniziato = true);
+			if (!hotbar) server.runOnServer(s -> round.iniziato = true);
 			contesto.waitFor(mc -> round.risultato != null, TICK_LIMITE * 3);
 			Risultato esito = server.computeOnServer(s -> {
 				System.out.printf(Locale.ROOT,
@@ -362,7 +395,11 @@ public final class ArenaDuelli implements FabricClientGameTest {
 			String variante = candidato ? confronto.candidato : confronto.riferimento;
 			RisultatoConMira misurato = contesto.computeOnClient(mc -> new RisultatoConMira(esito, variante,
 					round.rotazioniYaw.size(), percentile95(round.rotazioniYaw), percentile95(round.rotazioniPitch),
-					percentile95(round.variazioniYaw), percentile95(round.variazioniPitch), round.primoMirino, ClicDuello.misure(), seme));
+					percentile95(round.variazioniYaw), percentile95(round.variazioniPitch), round.primoMirino, ClicDuello.misure(),
+					seme, hotbar ? round.misureHotbar() : null));
+			if (hotbar && misurato.hotbar().tick() == 0) {
+				throw new IllegalStateException("La prova hotbar non ha campionato il client.");
+			}
 			System.out.println("ARENA_ROUND " + misurato.csv());
 			return misurato;
 		} finally {
@@ -378,14 +415,16 @@ public final class ArenaDuelli implements FabricClientGameTest {
 		});
 	}
 
-	private static boolean pronto(Minecraft mc, UUID rivale) {
+	private static boolean pronto(Minecraft mc, UUID rivale, boolean hotbar) {
 		if (mc.level == null || mc.player == null || mc.gui.screen() != null
 				|| !mc.player.isAlive() || !mc.player.onGround()
 				|| !mc.player.getMainHandItem().is(Items.IRON_SWORD)) return false;
+		if (hotbar && (mc.player.getInventory().getSelectedSlot() != 0
+				|| !mc.player.getInventory().getItem(1).is(Items.FISHING_ROD) || mc.player.fishing != null)) return false;
 		var avversario = mc.level.getPlayerByUUID(rivale);
 		double y = mc.player.getY();
 		return avversario != null && y >= ALTEZZA && y <= ALTEZZA + 0.1
-				&& mc.player.distanceTo(avversario) < 6 && Bersagli.giocatoreValido(mc, avversario);
+				&& mc.player.distanceTo(avversario) < (hotbar ? 8 : 6) && Bersagli.giocatoreValido(mc, avversario);
 	}
 
 	private static void avviaBot(Minecraft mc, boolean candidato, long seed) {
@@ -401,7 +440,10 @@ public final class ArenaDuelli implements FabricClientGameTest {
 		righe.add("coppia,variante,avversario,esito,tick,danno_inflitto,danno_ricevuto,contatti_client,tick_mirino,"
 				+ "campioni_rotazione,p95_yaw_gradi_tick,p95_pitch_gradi_tick,p95_variazione_yaw,p95_variazione_pitch,"
 				+ "tick_primo_colpo_dato,tick_primo_colpo_preso,tick_distanza_sotto_1_4,tick_client_primo_mirino,"
-				+ "clic_sync_intenzioni,clic_sync_inviati,clic_sync_fuori_mirino,seme_bot");
+				+ "clic_sync_intenzioni,clic_sync_inviati,clic_sync_fuori_mirino,seme_bot"
+				+ (confronto == Confronto.HOTBAR
+						? ",tick_client_hotbar,cambi_slot,tick_canna_in_mano,tick_3_12_blocchi,tick_canna_3_12_blocchi,lanci_canna"
+						: ""));
 		risultati.forEach(r -> righe.add(r.csv()));
 		try {
 			Files.write(destinazione, righe);
@@ -420,13 +462,14 @@ public final class ArenaDuelli implements FabricClientGameTest {
 
 	private record RisultatoConMira(Risultato esito, String variante, int campioni, float p95Yaw, float p95Pitch,
 	                                float p95VariazioneYaw, float p95VariazionePitch, int primoMirino,
-	                                ClicDuello.Misure clic, long seme) {
+	                                ClicDuello.Misure clic, long seme, MisureHotbar hotbar) {
 		String csv() {
 			return esito.csv(variante) + "," + campioni + "," + misura(p95Yaw) + "," + misura(p95Pitch)
 					+ "," + misura(p95VariazioneYaw) + "," + misura(p95VariazionePitch)
 					+ "," + tickColpo(esito.primoColpoDato()) + "," + tickColpo(esito.primoColpoPreso()) + ","
 					+ esito.tickTroppoVicino() + "," + tickColpo(primoMirino) + ","
-					+ clic.intenti() + "," + clic.clicEmessi() + "," + clic.mirinoPerso() + "," + seme;
+					+ clic.intenti() + "," + clic.clicEmessi() + "," + clic.mirinoPerso() + "," + seme
+					+ (hotbar == null ? "" : "," + hotbar.csv());
 		}
 
 		private static String misura(float valore) {
@@ -435,6 +478,14 @@ public final class ArenaDuelli implements FabricClientGameTest {
 
 		private static String tickColpo(int valore) {
 			return valore < 0 ? "" : Integer.toString(valore);
+		}
+	}
+
+	private record MisureHotbar(int tick, int cambiSlot, int tickCanna, int tickMediaDistanza,
+	                            int tickCannaMediaDistanza, int lanciCanna) {
+		String csv() {
+			return tick + "," + cambiSlot + "," + tickCanna + "," + tickMediaDistanza + ","
+					+ tickCannaMediaDistanza + "," + lanciCanna;
 		}
 	}
 
@@ -452,7 +503,8 @@ public final class ArenaDuelli implements FabricClientGameTest {
 		MIRA("arena-confronto-mira.csv", "mira_originale", "mira_stabile"),
 		DISTANZA("arena-confronto-distanza.csv", "movimento_originale", "spazio_duello"),
 		APERTURA("arena-confronto-apertura.csv", "mira_originale", "mira_apertura"),
-		CLIC("arena-confronto-clic.csv", "clic_originale", "clic_sincronizzato");
+		CLIC("arena-confronto-clic.csv", "clic_originale", "clic_sincronizzato"),
+		HOTBAR("arena-confronto-hotbar.csv", "modello_base", "modello_candidato");
 
 		final String file, riferimento, candidato;
 
@@ -485,6 +537,9 @@ public final class ArenaDuelli implements FabricClientGameTest {
 		private final EmbeddedChannel canale;
 		private final int coppia;
 		private final Stile stile;
+		private final boolean hotbar;
+		private FishingHook ultimoAmo;
+		private int lanciCanna;
 		private int tick;
 		private int ultimoAttacco = -100;
 		private int primoColpoDato = -1, primoColpoPreso = -1, tickTroppoVicino;
@@ -498,9 +553,11 @@ public final class ArenaDuelli implements FabricClientGameTest {
 		private float yawPrima = Float.NaN, pitchPrima;
 		private float giroYawPrima = Float.NaN, giroPitchPrima;
 		private int primoMirino = -1;
+		private int slotPrecedente, tickHotbar, cambiSlot, tickCanna, tickMediaDistanza, tickCannaMediaDistanza;
 
-		Round(MinecraftServer server, UUID giocatore, int coppia) {
+		Round(MinecraftServer server, UUID giocatore, int coppia, boolean hotbar) {
 			this.coppia = coppia;
+			this.hotbar = hotbar;
 			this.stile = Stile.values()[(coppia - 1) % Stile.values().length];
 			bot = server.getPlayerList().getPlayer(giocatore);
 			var profilo = new GameProfile(UUID.randomUUID(), "ArenaRivale");
@@ -512,9 +569,9 @@ public final class ArenaDuelli implements FabricClientGameTest {
 			// Il server rende invulnerabile chi non ha ancora confermato il caricamento.
 			avversario.connection.handleAcceptPlayerLoad(new ServerboundPlayerLoadedPacket());
 
-			double offset = 1.7 + 0.25 * stile.ordinal();
-			prepara(bot, CENTRO - offset, 0);
-			prepara(avversario, CENTRO + offset, 180);
+			double offset = (hotbar ? 3.25 : 1.7) + 0.25 * stile.ordinal();
+			prepara(bot, CENTRO - offset, 0, hotbar);
+			prepara(avversario, CENTRO + offset, 180, false);
 		}
 
 		private void rilevaRotazione(Minecraft mc) {
@@ -539,7 +596,29 @@ public final class ArenaDuelli implements FabricClientGameTest {
 			pitchPrima = pitch;
 		}
 
-		private static void prepara(ServerPlayer p, double z, float yaw) {
+		private void rilevaHotbar(Minecraft mc) {
+			if (mc.gui.screen() != null || mc.player == null || !mc.player.isAlive()) return;
+			int slot = mc.player.getInventory().getSelectedSlot();
+			if (slot != slotPrecedente) cambiSlot++;
+			slotPrecedente = slot;
+			tickHotbar++;
+			boolean canna = mc.player.getMainHandItem().is(Items.FISHING_ROD);
+			if (canna) tickCanna++;
+			var rivale = mc.level.getPlayerByUUID(avversario.getUUID());
+			if (rivale != null) {
+				double distanza = mc.player.distanceTo(rivale);
+				if (distanza >= 3 && distanza < 12) {
+					tickMediaDistanza++;
+					if (canna) tickCannaMediaDistanza++;
+				}
+			}
+		}
+
+		private MisureHotbar misureHotbar() {
+			return new MisureHotbar(tickHotbar, cambiSlot, tickCanna, tickMediaDistanza, tickCannaMediaDistanza, lanciCanna);
+		}
+
+		private static void prepara(ServerPlayer p, double z, float yaw, boolean hotbar) {
 			p.setGameMode(GameType.SURVIVAL);
 			p.removeAllEffects();
 			p.stopUsingItem();
@@ -548,8 +627,13 @@ public final class ArenaDuelli implements FabricClientGameTest {
 			p.getFoodData().setFoodLevel(20);
 			p.getFoodData().setSaturation(5);
 			p.getInventory().clearContent();
-			for (int slot = 0; slot < 9; slot++) {
-				p.getInventory().setItem(slot, new ItemStack(Items.IRON_SWORD));
+			if (hotbar) {
+				p.getInventory().setItem(0, new ItemStack(Items.IRON_SWORD));
+				p.getInventory().setItem(1, new ItemStack(Items.FISHING_ROD));
+			} else {
+				for (int slot = 0; slot < 9; slot++) {
+					p.getInventory().setItem(slot, new ItemStack(Items.IRON_SWORD));
+				}
 			}
 			p.getInventory().setSelectedSlot(0);
 			p.getAttribute(Attributes.ATTACK_SPEED).setBaseValue(1024);
@@ -563,6 +647,10 @@ public final class ArenaDuelli implements FabricClientGameTest {
 			avversario.doTick();
 			if (!iniziato) return;
 			tick++;
+			if (hotbar && bot.fishing != null && bot.fishing.isAlive() && bot.fishing != ultimoAmo) {
+				ultimoAmo = bot.fishing;
+				lanciCanna++;
+			}
 			if (avversario.getBoundingBox().distanceToSqr(bot.getEyePosition()) < 1.4 * 1.4) tickTroppoVicino++;
 			if (!bot.isAlive()) {
 				concludi("sconfitta");
@@ -604,6 +692,7 @@ public final class ArenaDuelli implements FabricClientGameTest {
 		}
 
 		void chiudi(MinecraftServer server) {
+			if (hotbar && bot.fishing != null) bot.fishing.discard();
 			server.getPlayerList().remove(avversario);
 			canale.finishAndReleaseAll();
 		}

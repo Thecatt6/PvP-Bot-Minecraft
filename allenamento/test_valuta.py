@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from valuta import Simulatore, escludi
+from valuta import Simulatore, escludi, transizioni_hotbar
 
 
 class OsservazioneTest(unittest.TestCase):
@@ -35,6 +35,18 @@ class PrecedenzaTastiTest(unittest.TestCase):
         azione = [0, 1]
         escludi(azione, [0.9, 0.2], 0, 1)
         self.assertEqual(azione, [0, 1])
+
+
+class TransizioniHotbarTest(unittest.TestCase):
+    def test_conta_i_cambi_di_slot_e_i_ritorni_dopo_un_tick(self):
+        slot = np.array([0, 1, 0, 2, 2, 1, 1])
+        canna = slot == 1
+        np.testing.assert_array_equal(transizioni_hotbar(slot, canna), [2, 1, 1])
+
+    def test_cambio_di_oggetto_senza_cambio_slot(self):
+        slot = np.array([0, 0, 0])
+        canna = np.array([False, True, False])
+        np.testing.assert_array_equal(transizioni_hotbar(slot, canna), [0, 0, 0])
 
 
 if __name__ == "__main__":

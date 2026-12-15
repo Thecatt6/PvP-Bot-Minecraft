@@ -305,6 +305,15 @@ def cambi_slot_al_minuto(X, ui):
     return float((np.diff(X[:, sl].argmax(1)) != 0).sum()) / (len(X) / 1200)
 
 
+def transizioni_hotbar(slot, canna):
+    """Conta entrate, uscite e ritorni immediati all'interno di una sessione."""
+    cambi = slot[1:] != slot[:-1]
+    entrate = np.count_nonzero(cambi & canna[1:] & ~canna[:-1])
+    uscite = np.count_nonzero(cambi & ~canna[1:] & canna[:-1])
+    ritorni = np.count_nonzero(cambi[1:] & cambi[:-1] & (slot[2:] == slot[:-2]))
+    return np.array([entrate, uscite, ritorni])
+
+
 def calibra_clic(sims, t_dev, t_pesi, b_fermo, semi=2):
     """Sposta la probabilità di clic sinistro finché in combattimento (bersaglio entro 6 blocchi) il bot
     clicca quanto te. Ogni rete GRU esce un po' diversa e alcune cliccano molto meno di te."""
@@ -527,17 +536,25 @@ def main():
     cambi_bot = sum((np.diff(r[0][:, sl].argmax(1)) != 0).sum() for _, r in tutte) / args.partite
     print(f"{'cambi di slot':26s}{cambi_tu:9d}{cambi_bot:9.0f}")
 
-    # Canna in mano: lo slot scelto contiene la canna? (tu / bot), in totale e con l'avversario a 3-12 blocchi
-    def canna_in_mano(s, X, sel=None):
+    def traccia_hotbar(s, X):
         scelti = X[:, sl].argmax(1)
-        c = s.D[np.arange(len(scelti)), [s.c[f"o_slot{k}_canna"] for k in scelti]] > 0.5
-        return c if sel is None else c[sel]
+        canna = s.D[np.arange(len(scelti)), [s.c[f"o_slot{k}_canna"] for k in scelti]] > 0.5
+        return scelti, canna
+
     media_dist = [(s.D[:, s.c["o_giocatore0_presente"]] > .5) & (s.D[:, s.c["o_giocatore0_distanza"]] * 24 >= 3)
                   & (s.D[:, s.c["o_giocatore0_distanza"]] * 24 < 12) for s in sims]
-    c_tu = np.concatenate([canna_in_mano(s, s.Y, m) for s, m in zip(sims, media_dist)])
-    c_b = np.concatenate([canna_in_mano(s, r[0], media_dist[sims.index(s)]) for s, r in tutte])
+    hotbar_tu = [traccia_hotbar(s, s.Y) for s in sims]
+    hotbar_bot = [traccia_hotbar(s, r[0]) for s, r in tutte]
+    c_tu = np.concatenate([canna[m] for (_, canna), m in zip(hotbar_tu, media_dist)])
+    c_b = np.concatenate([canna[media_dist[sims.index(s)]] for (s, _), (_, canna) in zip(tutte, hotbar_bot)])
     if len(c_tu):
         print(f"{'canna in mano a 3-12 blocchi':26s}{c_tu.mean() * 100:8.0f}%{c_b.mean() * 100:8.0f}%")
+
+    trans_tu = sum(transizioni_hotbar(*traccia) for traccia in hotbar_tu) / (tick / 1200)
+    trans_bot = sum(transizioni_hotbar(*traccia) for traccia in hotbar_bot) / (args.partite * tick / 1200)
+    print("\nHOTBAR (transizioni al minuto)")
+    for nome, tu, bot in zip(("passa alla canna", "lascia la canna", "torna subito allo slot"), trans_tu, trans_bot):
+        print(f"{nome:26s}{tu:9.1f}{bot:9.1f}")
 
     print("\nTASTI TENUTI (pressioni al minuto)")
     for n in TASTI_TENUTI:

@@ -674,6 +674,8 @@ def main():
     ap.add_argument("--hotbar-fissa", action="store_true",
                     help="non mescolare gli slot in allenamento: la rete impara i numeri degli slot (comportamento vecchio,"
                          " se sposti la canna in un altro slot il bot non la prende più)")
+    ap.add_argument("--nascondi-hotbar-attuale", action="store_true",
+                    help="nasconde slot attuale e oggetto in mano: la rete sceglie in base agli oggetti disponibili")
     ap.add_argument("--vedi-velocita", action="store_true",
                     help="lascia vedere alla rete la tua velocità, lo scatto e l'accovacciato. Di base sono nascosti per lo"
                          " stesso motivo dei tasti: il bot che va indietro vede di andare indietro e continua")
@@ -764,12 +766,18 @@ def main():
     idx_azioni_t = torch.tensor(idx_azioni_passate, dtype=torch.long, device=disp)
     # Il tuo stato di movimento è l'effetto dei tasti del tick prima: stesso problema delle azioni passate
     idx_stato = [] if args.vedi_velocita else [nomi_oss.index(n) for n in STATO_NASCOSTO if n in nomi_oss]
-    idx_sempre = (idx_azioni_passate if args.nascondi_azioni >= 1.0 else []) + idx_stato
+    idx_hotbar = []
+    if args.nascondi_hotbar_attuale:
+        idx_hotbar = [i for i, n in enumerate(nomi_oss)
+                      if re.fullmatch(r"slot[0-8]_attuale", n)
+                      or n.startswith("mano_") and not n.startswith("mano_sinistra_")]
+    idx_sempre = ((idx_azioni_passate if args.nascondi_azioni >= 1.0 else []) + idx_stato + idx_hotbar)
     idx_sempre_t = torch.tensor(idx_sempre, dtype=torch.long, device=disp)
     nascosti_sempre = [nomi_oss[i] for i in idx_sempre]
     if nascosti_sempre:
         print(f"Nascosti alla rete, anche in gioco: {len(nascosti_sempre)} ingressi"
-              f" (tasti/clic/slot dei tick prima{'' if args.vedi_velocita else ', tua velocità, scatto, accovacciato'})")
+              f" (tasti/clic/slot dei tick prima{'' if args.vedi_velocita else ', tua velocità, scatto, accovacciato'}"
+              f"{', slot attuale e oggetto in mano' if idx_hotbar else ''})")
 
     # Clic: sono pochi tick (il 5-10%), quindi senza pesi alla rete basta "cliccare ogni tanto, a caso".
     # Pesandoli di più impara meglio in quali tick cliccare (mirino sul bersaglio, attacco ricaricato...).
