@@ -56,6 +56,7 @@ public final class ArenaDuelli implements FabricClientGameTest {
 	@Override
 	public void runTest(ClientGameTestContext contesto) {
 		RotazioneMouseTest.verifica();
+		SelezioneBersagliTest.verifica();
 		MiraRavvicinataTest.verifica();
 		MiraStabileTest.verifica();
 		DistanzaDuelloTest.verifica();
@@ -261,6 +262,12 @@ public final class ArenaDuelli implements FabricClientGameTest {
 		try {
 			contesto.waitFor(mc -> pronto(mc, rivale, false) && mc.hitResult instanceof EntityHitResult hit
 					&& hit.getEntity().getUUID().equals(rivale), 160);
+			contesto.runOnClient(mc -> {
+				if (!(mc.hitResult instanceof EntityHitResult hit)
+						|| Bersagli.bersaglioMirato(mc, true) != hit.getEntity()) {
+					throw new IllegalStateException("La selezione non segue l'entità colpita dal raycast.");
+				}
+			});
 			contesto.waitTicks(22);
 			verificaAssenzaRicarica(server);
 			if (!verificaClicSincronizzato) return; // Il clic sincronizzato richiede la modalità Solo regole.
