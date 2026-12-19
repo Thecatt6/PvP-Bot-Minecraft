@@ -37,7 +37,7 @@ public final class ConfigRegole {
 
 	// Rotazione fluida: la rotazione di ogni tick distribuita sui fotogrammi (vale in tutte le modalità)
 	static boolean ROTAZIONE_FLUIDA = true;
-	static boolean MIRA_STABILE = false;
+	static boolean MIRA_STABILE = true;
 
 	// Aggancio mira (solo modalità con le regole): 0 = solo la rete, 1 = solo correzione esatta
 	static float AGGANCIO_MIRA = 0.5f;
@@ -49,9 +49,9 @@ public final class ConfigRegole {
 
 	// Inseguimento come te (aggancio), stimato dalle tue registrazioni: quanto dell'errore correggi in un tick,
 	// quanto segui il movimento dell'avversario e con che ritardo, quanto sei impreciso
-	static double GUADAGNO_MIRA = 0.10, GUADAGNO_MIRA_VERT = 0.03;
-	static double SEGUI_MOVIMENTO = 0.73, SEGUI_MOVIMENTO_VERT = 0.24;
-	static double COMPENSA_MOVIMENTO = 0.9;
+	static double GUADAGNO_MIRA = 0.58, GUADAGNO_MIRA_VERT = 0.25;
+	static double SEGUI_MOVIMENTO = 0.85, SEGUI_MOVIMENTO_VERT = 0.08;
+	static double COMPENSA_MOVIMENTO = 0.40;
 	// Dove miri sul corpo (dalle tue registrazioni, parti_corpo / tara_regole): 0 = piedi, 1 = testa
 	static double ALTEZZA_MIRA = 0.65, FASCIA_BASSA = 0.39, FASCIA_ALTA = 0.91;
 	static double RUMORE_MIRA = 1.7, RUMORE_MIRA_VERT = 1.2, RUMORE_MIRA_X_GIRO = 0.73, RUMORE_MIRA_RHO = 0.62;
@@ -61,15 +61,15 @@ public final class ConfigRegole {
 
 	// Rete solo mira (mira.json, allena_mira.py)
 	static boolean USA_RETE_MIRA = true, RETE_MIRA_SEMPRE = false;
-	static float AGGANCIO_RETE_MIRA = 0.15f;
-	static double VARIABILITA_MIRA = 1.0;
+	static float AGGANCIO_RETE_MIRA = 0.75f;
+	static double VARIABILITA_MIRA = 0.45;
 	// Inclinazione massima della testa con la mira della rete (gradi; nelle tue registrazioni ±55-69)
 	static double INCLINAZIONE_MAX = 60.0;
 
 	// Continua con Esc: il bot gioca anche col menu di pausa o con questa schermata aperti
 	static boolean GIOCA_CON_MENU = true;
 	static boolean RETE_MIRA_MOB = false;
-	static boolean MIRA_LIBERA = true;
+	static boolean MIRA_LIBERA = false;
 	// Effetti grafici (li vedi solo tu)
 	static boolean EFFETTO_PERCORSO = true, EFFETTO_RIQUADRO = true, EFFETTO_PUNTO_MIRA = true;
 	static double DURATA_PERCORSO = 4.0;
@@ -103,13 +103,13 @@ public final class ConfigRegole {
 
 	// Colpi
 	static int[] HURT_CLIC = {0, 1, 1, 1, 2};
-	static int[] RITARDO_CLIC = {0, 0, 0, 0, 0, 1};
-	static int[] DURATA_WTAP = {1, 2, 2, 2, 3};
-	static int[] DURATA_STAP = {2, 3, 3, 4};
-	static int[] RITARDO_RESET = {0, 0, 0, 1};
+	static int[] RITARDO_CLIC = {0};
+	static int[] DURATA_WTAP = {1};
+	static int[] DURATA_STAP = {1};
+	static int[] RITARDO_RESET = {0};
 	// Abitudini (tara_regole.py le prende dalle tue registrazioni): clic in più mentre l'avversario è invulnerabile (1.8)
 	static int[] CLIC_EXTRA = {0};
-	static float PROB_TAP_SCAMBIATO = 0.1f, PROB_JUMP_RESET = 0.85f, PROB_JUMP_TARDI = 0.2f;
+	static float PROB_TAP_SCAMBIATO = 0f, PROB_JUMP_RESET = 0.85f, PROB_JUMP_TARDI = 0.2f;
 
 	// Strafe
 	static int[] TRATTO = {4, 5, 6, 7, 8, 9, 10, 12, 14};
@@ -133,19 +133,19 @@ public final class ConfigRegole {
 	static double SICURA_MIN = 6.0, SICURA_MAX = 9.0;
 
 	// Umano: reazioni (tick), percezione, fasi, errori. Valori generici, da tarare sulle tue registrazioni.
-	static boolean REAZIONI = true, PERCEZIONE = true, FASI = true, ERRORI = true;
+	static boolean REAZIONI = true, PERCEZIONE = true, FASI = true, ERRORI = false;
 	static int[] REAZIONE_SALTO = {0, 1, 1, 2};
-	static int[] REAZIONE_CLIC = {0, 1, 1, 2, 2, 3};
+	static int[] REAZIONE_CLIC = {0};
 	static int[] REAZIONE_COUNTER = {2, 3, 4, 5, 6};
-	static int[] REAZIONE_BERSAGLIO = {4, 6, 7, 8, 10, 12};
+	static int[] REAZIONE_BERSAGLIO = {0};
 	static boolean MIRA_APERTURA = true;
 	static double ERRORE_DISTANZA = 0.15, ERRORE_MIRINO_AVVERSARIO = 3.0;
 	static float ERRORE_INVULNERABILITA = 0.15f;
 	static int[] DURATA_FASE = {40, 60, 80, 100, 140, 200};
-	static float PROB_AGGRESSIVO = 0.25f, PROB_PRUDENTE = 0.2f;
+	static float PROB_AGGRESSIVO = 1f, PROB_PRUDENTE = 0f;
 	static int COLPI_PER_AGGRESSIVO = 3;
 	static double AGGRESSIVO_PIU_VICINO = 0.2, PRUDENTE_PIU_LONTANO = 0.35;
-	static float PROB_SALTA_WTAP = 0.08f, PROB_CLIC_MANCATO = 0.05f, PROB_CANNA_TARDI = 0.2f;
+	static float PROB_SALTA_WTAP = 0f, PROB_CLIC_MANCATO = 0f, PROB_CANNA_TARDI = 0.2f;
 	static double PROB_ACCOVACCIATO = 0.0;
 	static int[] DURATA_ACCOVACCIATO = {3, 5, 8};
 	static double STANCHEZZA_MINUTI = 5.0, STANCHEZZA_X = 1.5;
