@@ -20,6 +20,10 @@ fabricApi {
 loom {
 	runs {
 		clientGameTest {
+			vmArg "-Dautoattacco.arena.traccia=${providers.gradleProperty('tracciaArena').getOrElse('')}"
+			vmArg "-Dautoattacco.arena.ritardoRivale=${providers.gradleProperty('ritardoRivale').getOrElse('0')}"
+			vmArg "-Dautoattacco.arena.combo=${providers.gradleProperty('combo').getOrElse('false')}"
+			vmArg "-Dautoattacco.arena.inseguimento=${providers.gradleProperty('inseguimento').getOrElse('false')}"
 			vmArg "-Dautoattacco.arena.modelli=${providers.gradleProperty('modelliArena').getOrElse(file('../modelli').absolutePath)}"
 			vmArg "-Dautoattacco.arena.coppie=${providers.gradleProperty('coppieArena').getOrElse('6')}"
 			vmArg "-Dautoattacco.arena.seme=${providers.gradleProperty('semeArena').getOrElse('20261211')}"

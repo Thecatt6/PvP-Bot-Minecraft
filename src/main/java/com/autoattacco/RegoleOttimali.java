@@ -109,6 +109,7 @@ public final class RegoleOttimali {
 	private static int accovacciato;
 	private static boolean tempismoClassico = true;
 	private static boolean tenevaSpazio;
+	private static Boolean provaPressioneClassica;
 	private static Boolean provaDistanzaDuello;
 	private static Boolean provaMiraApertura;
 	private static Boolean provaClicSincrono;
@@ -120,10 +121,15 @@ public final class RegoleOttimali {
 
 	static void terminaProvaClassico() {
 		tempismoClassico = true;
+		provaPressioneClassica = null;
 		provaDistanzaDuello = null;
 		provaMiraApertura = null;
 		provaClicSincrono = null;
 		BotNeurale.semeProva(null);
+	}
+
+	static void provaPressioneClassica(Boolean attiva) {
+		provaPressioneClassica = attiva;
 	}
 
 	static void provaDistanzaDuello(Boolean attiva) {
@@ -311,6 +317,9 @@ public final class RegoleOttimali {
 		boolean tempoClassico = !moderno && avversario != null && tempismoClassico
 				&& CombattimentoClassico.mondoPrivato(mc);
 		aperturaClassica = tempoClassico;
+		boolean pressioneClassica = tempoClassico && (provaPressioneClassica == null || provaPressioneClassica)
+				&& Oggetti.categoria(p.getMainHandItem()) == Oggetti.SPADA;
+		boolean combo = PressioneCombo.attiva && pressioneClassica;
 		boolean colpoConfermato = CombattimentoClassico.consumaColpo(avversario);
 
 		// Vengo colpito? (per il jump reset)
@@ -424,15 +433,20 @@ public final class RegoleOttimali {
 		muoviVerso(azione, erroreOriz);
 		azione[Osservazione.SCATTO] = possoScattare ? 1 : 0;
 
+		boolean frontale = combo && PressioneCombo.frontale(p, avversario);
+
 		// Salti: per scavalcare un blocco, e scatto+salto quando è lontano (si arriva prima)
 		if (p.onGround() && p.horizontalCollision) azione[Osservazione.SALTO] = 1;
-		if (SALTI && p.onGround() && dist > distanzaSalti && Math.abs(erroreOriz) < 30f) azione[Osservazione.SALTO] = 1;
+		if (SALTI && (!frontale || distReale > PORTATA + 7) && p.onGround() && dist > distanzaSalti && Math.abs(erroreOriz) < 30f) azione[Osservazione.SALTO] = 1;
 
 		// Jump reset: salto quando mi colpisce, se sono a terra e gli vado incontro (di solito subito,
 		// a volte un tick dopo, ogni tanto per niente)
-		if (JUMP_RESET && colpitoOra && p.onGround() && dist < PORTATA + 1.5 && rnd.nextFloat() < PROB_JUMP_RESET) {
+		double variazione = combo ? PressioneCombo.variazione(p, avversario) : 0;
+		boolean recupero = !combo || (distReale > PORTATA - 0.5 && variazione > 0 && tickDaColpo > 6);
+		if (recupero && JUMP_RESET && colpitoOra && p.onGround() && dist < PORTATA + 1.5 && rnd.nextFloat() < PROB_JUMP_RESET) {
 			saltoTra = REAZIONI ? scegli(REAZIONE_SALTO, rnd) : (rnd.nextFloat() < PROB_JUMP_TARDI ? 1 : 0);
 		}
+		if (!recupero) saltoTra = -1;
 		if (saltoTra >= 0) {
 			if (saltoTra == 0) azione[Osservazione.SALTO] = 1;
 			saltoTra--;
@@ -440,8 +454,17 @@ public final class RegoleOttimali {
 
 		// --- Strafe vicino all'avversario (casuale) ---
 		// In un duello classico, recupera distanza e direzione prima di girare attorno al rivale.
-		boolean inseguimento = tempoClassico && (dist > PORTATA || Math.abs(erroreOriz) > 40f);
-		if (STRAFE && dist < DISTANZA_STRAFE && !inseguimento) {
+		boolean inseguimento = tempoClassico
+				&& (dist > PORTATA || Math.abs(erroreOriz) > 40f);
+		double limiteStrafe = DISTANZA_STRAFE;
+		if (combo) {
+			// Taglia la traiettoria prima dello scambio, ma rincorri in linea retta dopo il rinculo.
+			if (frontale) limiteStrafe = Math.min(DISTANZA_STRAFE + 2.5, PORTATA + 2.5);
+			inseguimento = Math.abs(erroreOriz) > 30f
+					|| (!frontale && dist > PORTATA)
+					|| (variazione > 0.08 && distReale > PORTATA + 0.3);
+		}
+		if (STRAFE && dist < limiteStrafe && !inseguimento) {
 			tickLato++;
 			float suo = erroreSuo(g, p) + rumoreMirino;
 			statoBersaglio.tickMirinoSuMe = Math.abs(suo) < sogliaCounter
@@ -489,7 +512,9 @@ public final class RegoleOttimali {
 		}
 
 		// --- Abitudine: accovacciarsi ogni tanto in combattimento (quanto spesso e per quanto, come te) ---
-		if (accovacciato > 0) {
+		if (pressioneClassica) {
+			accovacciato = 0;
+		} else if (accovacciato > 0) {
 			azione[Osservazione.ACCOVACCIATO] = 1;
 			accovacciato--;
 		} else if (PROB_ACCOVACCIATO > 0 && dist < DISTANZA_STRAFE && rnd.nextDouble() < PROB_ACCOVACCIATO) {
@@ -498,14 +523,17 @@ public final class RegoleOttimali {
 
 		// --- Distanza durante la sua invulnerabilità: non entrargli addosso, rientra quando torna colpibile ---
 		boolean ricarica = moderno ? carica < sogliaCarica - 0.2 : g.hurtTime > 3;
-		if (dist < distanzaIdeale + spostaFase - 0.3 && ricarica) {
+		if (!pressioneClassica && dist < distanzaIdeale + spostaFase - 0.3 && ricarica) {
 			azione[Osservazione.AVANTI] = 0;
 			if (dist < troppoVicino + spostaFase * 0.5) azione[Osservazione.INDIETRO] = 1;
 		}
 		boolean usaDistanzaDuello = provaDistanzaDuello != null ? provaDistanzaDuello : DISTANZA_DUELLO;
-		if (tempoClassico && usaDistanzaDuello && statoBersaglio.canna < 0
+		// Conserva spazio per seguire la mira se si arriva quasi a contatto.
+		boolean spazioRavvicinato = distReale < Math.min(1.65, PORTATA * 0.6) || tenevaSpazio;
+		if (!combo && tempoClassico && (pressioneClassica ? spazioRavvicinato : usaDistanzaDuello)
+				&& statoBersaglio.canna < 0
 				&& Oggetti.daMischia(p.getMainHandItem())) {
-			DistanzaDuello.Movimento movimento = DistanzaDuello.scegli(dist, PORTATA,
+			DistanzaDuello.Movimento movimento = DistanzaDuello.scegli(pressioneClassica ? distReale : dist, PORTATA,
 					troppoVicino + spostaFase * 0.5, erroreOriz, tenevaSpazio);
 			tenevaSpazio = movimento != DistanzaDuello.Movimento.AVVICINA;
 			if (tenevaSpazio) azione[Osservazione.AVANTI] = 0;
@@ -518,6 +546,18 @@ public final class RegoleOttimali {
 		}
 
 		// --- Sprint reset dopo ogni colpo a segno: W-tap, o S-tap se troppo vicino (durate e inizio a caso) ---
+		if (combo) {
+			PressioneCombo.regola(azione, distReale, variazione, erroreOriz, reset == 0 && frontale, colpitoOra, g.hurtTime);
+			reset = -1;
+		} else if (pressioneClassica) {
+			// Dopo il colpo confermato, rilascia W per un tick e riprendi subito la rincorsa.
+			// Se il rinculo ha già portato fuori portata il rivale, continua a seguirlo.
+			if (reset == 0 && distReale <= PORTATA && azione[Osservazione.AVANTI] == 1) {
+				azione[Osservazione.AVANTI] = 0;
+				azione[Osservazione.SCATTO] = 0;
+			}
+			reset = -1;
+		}
 		if (tempoClassico && dist > PORTATA) reset = -1;
 		if (reset >= 0) {
 			if (reset == 0) {

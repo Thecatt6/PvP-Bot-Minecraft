@@ -39,14 +39,15 @@ public class SchermataBot extends Screen {
 	private static final int SCATOLA_SOPRA = 0xFF181C20;
 	private static final int TESTO = 0xFFE9ECEF;
 	private static final int TESTO_RIGA = 0xFFC9CED3;
-	private static final int GRIGIO = 0xFF6A727A;
+	private static final int GRIGIO = 0xFF9BA7B1;
 	private static final int GRIGIO_SCURO = 0xFF3A4046;
 	private static final int ACCENTO = 0xFF21C39F;
 	private static final int ACCENTO_FONDO = 0xFF14302A;
 	private static final int ARANCIO = 0xFFD49A48;
 
 	private static final String[] DESCRIZIONI = {
-			"La rete sceglie la mira, le regole fanno il resto.",
+			"Modalità, comandi ed effetti.",
+			"Movimento e correzioni della visuale.",
 			"Quando cliccare, W-tap, S-tap e jump reset.",
 			"Spada, ascia e scudo nel combattimento moderno.",
 			"Movimento laterale e counter strafe, a caso.",
@@ -56,7 +57,7 @@ public class SchermataBot extends Screen {
 			"Reazioni, percezione, fasi ed errori da umano."};
 
 	private static final ItemStack[] ICONE = {
-			new ItemStack(Items.DIAMOND_SWORD), new ItemStack(Items.IRON_SWORD), new ItemStack(Items.SHIELD),
+			new ItemStack(Items.DIAMOND_SWORD), new ItemStack(Items.BOW), new ItemStack(Items.IRON_SWORD), new ItemStack(Items.SHIELD),
 			new ItemStack(Items.FEATHER),
 			new ItemStack(Items.SPYGLASS), new ItemStack(Items.FISHING_ROD), new ItemStack(Items.GOLDEN_APPLE),
 			new ItemStack(Items.PLAYER_HEAD)};
@@ -64,6 +65,7 @@ public class SchermataBot extends Screen {
 	/** Scheda aperta (resta quella anche se chiudi e riapri). */
 	private static int scheda = 0;
 
+	private boolean avanzate;
 	private double scorrimento = 0, scorrimentoMax = 0;
 	private ConfigRegole.Voce campo = null;   // casella in cui stai scrivendo
 	private String testoCampo = "";
@@ -103,63 +105,64 @@ public class SchermataBot extends Screen {
 	public void extractRenderState(GuiGraphicsExtractor g, int mx, int my, float pt) {
 		super.extractRenderState(g, mx, my, pt);
 		zone.clear();
+		ConfigRegole.assicura();
 		Minecraft mc = Minecraft.getInstance();
 
-		int larg = Math.min(this.width - 16, 500);
-		int alt = Math.min(this.height - 16, 290);
+		int larg = Math.min(this.width - 16, 610);
+		int alt = Math.min(this.height - 16, 340);
 		int x0 = (this.width - larg) / 2, y0 = (this.height - alt) / 2;
 		rett(g, x0, y0, larg, alt, SFONDO);
 		g.outline(x0, y0, larg, alt, BORDO);
 
 		// ===== Schede (a sinistra) =====
-		int sx = x0 + 6, sy = y0 + 6, sw = 28, sh = alt - 12;
+		int sx = x0 + 6, sy = y0 + 6, sw = larg < 365 ? 82 : 102, sh = alt - 12;
 		rett(g, sx, sy, sw, sh, PANNELLO);
+		int passoSchede = Math.min(30, (sh - 8) / ConfigRegole.CATEGORIE.size());
 		for (int i = 0; i < ConfigRegole.CATEGORIE.size(); i++) {
-			int passoSchede = Math.min(27, (sh - 8) / ConfigRegole.CATEGORIE.size());
-			int tx = sx + 3, ty = sy + 4 + i * passoSchede;
+			int tx = sx + 4, ty = sy + 4 + i * passoSchede, h = passoSchede - 1;
 			boolean scelta = i == scheda;
-			boolean sopra = mx >= tx && mx < tx + 22 && my >= ty && my < ty + 22;
-			if (scelta) {
-				rett(g, tx, ty, 22, 22, ACCENTO_FONDO);
-				g.outline(tx, ty, 22, 22, ACCENTO);
-			} else if (sopra) {
-				rett(g, tx, ty, 22, 22, SCATOLA_SOPRA);
-			}
-			g.item(ICONE[i], tx + 3, ty + 3);
+			boolean sopra = mx >= tx && mx < tx + sw - 8 && my >= ty && my < ty + h;
+			String nome = ConfigRegole.CATEGORIE.get(i);
+			if (scelta || sopra) rett(g, tx, ty, sw - 8, h, scelta ? ACCENTO_FONDO : SCATOLA_SOPRA);
+			if (scelta) g.fill(tx, ty, tx + 2, ty + h, ACCENTO);
+			if (h >= 17) g.item(ICONE[i], tx + 4, ty + (h - 16) / 2);
+			g.text(this.font, nome, tx + (h >= 17 ? 23 : 5), ty + (h - 8) / 2, scelta ? ACCENTO : TESTO_RIGA, false);
 			final int n = i;
-			zone.add(new Zona(tx, ty, 22, 22, ConfigRegole.CATEGORIE.get(i) + ": " + DESCRIZIONI[i],
+			zone.add(new Zona(tx, ty, sw - 8, h, nome + " · " + DESCRIZIONI[i],
 					shift -> apriScheda(n), null, false));
 		}
 
 		// ===== Anteprima del personaggio (al centro) =====
-		int px = sx + sw + 6, py = sy, pw = Math.max(110, (int) ((larg - 46) * 0.36)), ph = sh;
-		rett(g, px, py, pw, ph, PANNELLO);
-		spaziato(g, "AUTOATTACCO", px + 9, py + 9, GRIGIO);
 		boolean acceso = BotNeurale.attivo();
-		String stato = acceso ? "ACCESO" : "SPENTO";
-		spaziato(g, stato, px + pw - 9 - larghezzaSpaziata(stato), py + 9, acceso ? ACCENTO : GRIGIO);
-		int cx = px + pw / 2, cy = py + ph - 26;
-		ellisse(g, cx, cy, pw * 0.40, pw * 0.40 * 0.24, 0x5521C39F);
-		ellisse(g, cx, cy, pw * 0.30, pw * 0.30 * 0.24, 0x3321C39F);
-		// fase di gioco (scheda Umano), sotto il personaggio
-		String faseBot = RegoleOttimali.faseTesto();
-		if (acceso && faseBot != null && (Impostazioni.soloRegole() || Impostazioni.mista())) {
-			int coloreFase = RegoleOttimali.fase() == 1 ? ARANCIO : RegoleOttimali.fase() == 2 ? 0xFF6FA8DC : GRIGIO;
-			spaziato(g, faseBot, cx - larghezzaSpaziata(faseBot) / 2, py + ph - 13, coloreFase);
-		}
-		if (mc.player != null) {
-			int alto = py + 26, basso = cy + 4;
-			int scala = Math.max(20, (int) ((basso - alto) * 0.42));
-			InventoryScreen.extractEntityInInventoryFollowsMouse(g, px + 6, alto, px + pw - 6, basso, scala, 0.0625f,
-					mx, my, mc.player);
+		int px = sx + sw + 6, py = sy, pw = larg >= 550 ? 148 : 0, ph = sh;
+		if (pw > 0) {
+			rett(g, px, py, pw, ph, PANNELLO);
+			spaziato(g, "AUTOATTACCO", px + 9, py + 9, GRIGIO);
+			String stato = acceso ? "ACCESO" : "SPENTO";
+			spaziato(g, stato, px + pw - 9 - larghezzaSpaziata(stato), py + 9, acceso ? ACCENTO : GRIGIO);
+			int cx = px + pw / 2, cy = py + ph - 26;
+			ellisse(g, cx, cy, pw * 0.40, pw * 0.40 * 0.24, 0x5521C39F);
+			ellisse(g, cx, cy, pw * 0.30, pw * 0.30 * 0.24, 0x3321C39F);
+			// fase di gioco (scheda Umano), sotto il personaggio
+			String faseBot = RegoleOttimali.faseTesto();
+			if (acceso && faseBot != null && (Impostazioni.soloRegole() || Impostazioni.mista())) {
+				int coloreFase = RegoleOttimali.fase() == 1 ? ARANCIO : RegoleOttimali.fase() == 2 ? 0xFF6FA8DC : GRIGIO;
+				spaziato(g, faseBot, cx - larghezzaSpaziata(faseBot) / 2, py + ph - 13, coloreFase);
+			}
+			if (mc.player != null) {
+				int alto = py + 26, basso = cy + 4;
+				int scala = Math.max(20, (int) ((basso - alto) * 0.42));
+				InventoryScreen.extractEntityInInventoryFollowsMouse(g, px + 6, alto, px + pw - 6, basso, scala, 0.0625f,
+						mx, my, mc.player);
+			}
 		}
 
 		// ===== Impostazioni (a destra) =====
-		int ix0 = px + pw + 6, iy0 = sy, iw0 = x0 + larg - 6 - ix0, ih0 = sh;
+		int ix0 = px + (pw > 0 ? pw + 6 : 0), iy0 = sy, iw0 = x0 + larg - 6 - ix0, ih0 = sh;
 		rett(g, ix0, iy0, iw0, ih0, PANNELLO);
 		int ix = ix0 + 12, iw = iw0 - 24;
 		String categoria = ConfigRegole.CATEGORIE.get(scheda);
-		spaziato(g, "REGOLE OTTIMALI", ix, iy0 + 9, GRIGIO);
+		spaziato(g, acceso ? "BOT ACCESO" : "BOT SPENTO", ix, iy0 + 9, GRIGIO);
 
 		// Titolo grande + etichetta
 		Component titolo = Component.literal(categoria).withStyle(ChatFormatting.BOLD);
@@ -168,8 +171,8 @@ public class SchermataBot extends Screen {
 		g.pose().scale(2f, 2f);
 		g.text(this.font, titolo, 0, 0, TESTO, false);
 		g.pose().popMatrix();
-		boolean moderno = categoria.equals("Moderno") || !Impostazioni.combattimento18();
-		spaziato(g, moderno ? "1.21" : "1.8.9", ix + this.font.width(titolo) * 2 + 8, iy0 + 28, ARANCIO);
+		boolean moderno = !Impostazioni.combattimento18();
+		if (this.font.width(titolo) * 2 + 95 <= iw) spaziato(g, moderno ? "MODERNO" : "1.8", ix + this.font.width(titolo) * 2 + 8, iy0 + 28, ARANCIO);
 
 		// Interruttore del bot
 		int bx = ix + iw - 26, by = iy0 + 26;
@@ -177,7 +180,11 @@ public class SchermataBot extends Screen {
 		zone.add(new Zona(bx - 2, by - 3, 30, 18, "Accende o spegne il bot (come il tasto B).",
 				shift -> AutoAttaccoClient.alternaBot(mc), null, false));
 
-		g.text(this.font, DESCRIZIONI[scheda], ix, iy0 + 46, GRIGIO, false);
+		String dettaglio = DESCRIZIONI[scheda];
+		if (categoria.equals("Mira")) {
+			dettaglio = (ConfigRegole.AIUTI_MIRA ? "Aiuti ON" : "Aiuti OFF") + " · " + BotNeurale.statoMira();
+		}
+		g.text(this.font, this.font.plainSubstrByWidth(dettaglio, iw), ix, iy0 + 46, GRIGIO, false);
 		g.fill(ix, iy0 + 59, ix + iw, iy0 + 60, BORDO);
 
 		// Righe (scorrono)
@@ -186,7 +193,7 @@ public class SchermataBot extends Screen {
 		g.enableScissor(ix0, listaSu, ix0 + iw0, listaGiu);
 		int primaZona = zone.size();
 		if (scheda == 0) {
-			y = rigaSelettore(g, ix, y, iw, "Modalità", Impostazioni.modalita().nome,
+			y = rigaSelettore(g, ix, y, iw, "Modalità", Impostazioni.soloRegole() ? "Regole ottimali" : Impostazioni.modalita().nome,
 					"Rete + regole: la rete gioca, le tue regole di stile vicino all'avversario. Solo rete: tutto la rete. "
 							+ "Regole ottimali: le regole fanno tutto, la rete solo la mira. Rete + ottimali: media fra le due (Somiglianza).",
 					verso -> Impostazioni.cambiaModalita(verso), mx, my);
@@ -195,13 +202,54 @@ public class SchermataBot extends Screen {
 					verso -> Impostazioni.cambiaCombattimento(), mx, my);
 		}
 		for (ConfigRegole.Voce v : ConfigRegole.voci(categoria)) {
-			y = riga(g, ix, y, iw, v, mx, my);
+			String chiave = v.chiave();
+			// Le quattro chiavi storiche restano nel file per compatibilità, ma il modello non le legge.
+			if (chiave.startsWith("deriva_") || chiave.equals("giro_sbagliato_max")) continue;
+			if (chiave.equals("guadagno_mira")) {
+				boolean attivo = ConfigRegole.AIUTI_MIRA && Impostazioni.modalita() != Impostazioni.Modalita.SOLO_RETE
+						&& (ConfigRegole.aggancioMira() > 0 || (ConfigRegole.usaReteMira(true)
+						&& !ConfigRegole.miraLibera() && ConfigRegole.aggancioReteMira() > 0));
+				if (!attivo) {
+					g.text(this.font, "Parametri avanzati · aggancio OFF", ix, y + 6, GRIGIO, false);
+					y += 22;
+					break;
+				}
+				g.text(this.font, avanzate ? "−  Parametri avanzati" : "+  Parametri avanzati", ix, y + 6, ACCENTO, false);
+				zone.add(new Zona(ix, y, iw, 21, "Guadagno, reazione e rumore dell'aggancio",
+						shift -> avanzate = !avanzate, null, false));
+				y += 22;
+				if (!avanzate) break;
+			}
+			String gruppo = switch (chiave) {
+				case "aiuti_mira" -> "MOVIMENTO";
+				case "usa_rete_mira" -> "RETE DEDICATA";
+				case "aggancio_rete_mira" -> "AGGANCIO";
+				case "rete_mira_sempre" -> "ALTRE OPZIONI";
+				case "gioca_con_menu" -> "INTERFACCIA";
+				case "usa_strafe" -> "TECNICHE";
+				default -> null;
+			};
+			if (gruppo != null) {
+				spaziato(g, gruppo, ix, y + 5, ACCENTO);
+				y += 18;
+			}
+			String motivo = inattiva(chiave);
+			if (motivo == null) y = riga(g, ix, y, iw, v, mx, my);
+			else {
+				g.text(this.font, this.font.plainSubstrByWidth(v.nome(), iw - this.font.width(motivo) - 8), ix, y + 5, GRIGIO, false);
+				g.text(this.font, motivo, ix + iw - this.font.width(motivo), y + 5, ARANCIO, false);
+				zone.add(new Zona(ix, y, iw, 20, v.nome() + " · " + motivo, null, null, false));
+				y += 22;
+			}
 		}
 		g.disableScissor();
 		// le zone fuori dalla parte visibile non si cliccano
 		for (int k = zone.size() - 1; k >= primaZona; k--) {
 			Zona z = zone.get(k);
-			if (z.y() + z.h() <= listaSu || z.y() >= listaGiu) zone.remove(k);
+			int su = Math.max(listaSu, z.y()), giu = Math.min(listaGiu, z.y() + z.h());
+			if (giu <= su) zone.remove(k);
+			else if (su != z.y() || giu - su != z.h())
+				zone.set(k, new Zona(z.x(), su, z.w(), giu - su, z.descrizione(), z.clic(), z.rotella(), z.apreCampo()));
 		}
 		double contenuto = y + scorrimento - listaSu + 4;
 		scorrimentoMax = Math.max(0, contenuto - (listaGiu - listaSu));
@@ -256,6 +304,28 @@ public class SchermataBot extends Screen {
 	// ===== Righe =====
 
 	/** Una riga con il nome a sinistra e il controllo giusto a destra. @return la y della riga dopo */
+	private String inattiva(String k) {
+		boolean solo = Impostazioni.modalita() == Impostazioni.Modalita.SOLO_RETE;
+		boolean dedicata = ConfigRegole.usaReteMira(!solo);
+		return switch (k) {
+			case "somiglianza" -> Impostazioni.mista() ? null : "Solo Rete + ottimali";
+			case "variabilita_mira", "mira_libera", "rete_mira_mob" -> dedicata ? null : "Dedicata OFF";
+			case "aggancio_rete_mira", "aggancio_mira", "mira_apertura" -> {
+				if (!ConfigRegole.AIUTI_MIRA) yield "Aiuti OFF";
+				if (solo) yield "Solo rete";
+				if (k.equals("aggancio_rete_mira")) {
+					if (!dedicata) yield "Dedicata OFF";
+					if (ConfigRegole.miraLibera()) yield "Dedicata libera";
+				}
+				if (k.equals("mira_apertura") && (!Impostazioni.combattimento18()
+						|| !(Impostazioni.mista() || Impostazioni.soloRegole())
+						|| !CombattimentoClassico.mondoPrivato(Minecraft.getInstance()))) yield "Solo 1.8 privata";
+				yield null;
+			}
+			default -> null;
+		};
+	}
+
 	private int riga(GuiGraphicsExtractor g, int x, int y, int w, ConfigRegole.Voce v, int mx, int my) {
 		String valore = ConfigRegole.valore(v);
 		String descr = v.spiegazione() + " (base: " + mostra(v, ConfigRegole.base(v)) + ")";
@@ -299,7 +369,7 @@ public class SchermataBot extends Screen {
 	/** Riga con il selettore "‹ valore ›". Le frecce cambiano il valore, shift + clic di 5 passi. */
 	private int rigaSelettore(GuiGraphicsExtractor g, int x, int y, int w, String nome, String valore, String descr,
 			IntConsumer cambia, int mx, int my, ConfigRegole.Voce v) {
-		int sw = Math.min(140, Math.max(90, w / 2));
+		int sw = v == null ? Math.min(140, Math.max(108, w / 2)) : Math.min(105, Math.max(65, w / 3));
 		int sx = x + w - sw, sy = y + 1;
 		g.text(this.font, this.font.plainSubstrByWidth(nome, w - sw - 6), x, y + 6, TESTO_RIGA, false);
 		boolean sopra = mx >= sx && mx < sx + sw && my >= sy && my < sy + 18;

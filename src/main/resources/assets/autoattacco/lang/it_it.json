@@ -1,6 +1,7 @@
 {
 	"key.category.autoattacco.main": "Auto Attacco",
 	"key.autoattacco.toggle": "Attiva/disattiva auto attacco",
+	"key.autoattacco.duello": "Avvia/ferma registrazione duello",
 	"key.autoattacco.registra": "Avvia/ferma registrazione",
 	"key.autoattacco.prendo_io": "Correggi il bot (un clic giochi tu, un altro clic lo ridai)",
 	"key.autoattacco.bot": "Attiva/disattiva bot (rete neurale)",

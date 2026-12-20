@@ -61,6 +61,10 @@ public final class ArenaDuelli implements FabricClientGameTest {
 
 	@Override
 	public void runTest(ClientGameTestContext contesto) {
+		if (Boolean.getBoolean("autoattacco.arena.inseguimento") || Boolean.getBoolean("autoattacco.arena.combo")) {
+			new ProvaInseguimento().esegui(contesto);
+			return;
+		}
 		RotazioneMouseTest.verifica();
 		SelezioneBersagliTest.verifica();
 		MiraRavvicinataTest.verifica();
@@ -230,7 +234,7 @@ public final class ArenaDuelli implements FabricClientGameTest {
 		System.out.println("ARENA_MODEL " + modello.getFileName());
 	}
 
-	private static void preparaArena(MinecraftServer server, UUID giocatore) {
+	static void preparaArena(MinecraftServer server, UUID giocatore) {
 		ServerLevel livello = server.overworld();
 		var regole = livello.getGameRules();
 		regole.set(GameRules.PVP, true, server);

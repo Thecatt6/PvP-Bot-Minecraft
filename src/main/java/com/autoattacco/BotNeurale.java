@@ -132,6 +132,20 @@ public final class BotNeurale {
 	private static final float[] statoTasti = new float[Osservazione.AZIONI_SI_NO];
 	// Chi ha deciso la mira in questo tick (per il diario)
 	private static String fonteMira = "";
+	private static final FluiditaMira filtroMira = new FluiditaMira();
+
+	static String statoMira() {
+		if (!attivo || presoIo) return "Controllo manuale";
+		String rete = fonteMira.startsWith("mira") ? "Dedicata" : fonteMira.startsWith("rete") ? "Principale" : "Altra mira";
+		if (fonteMira.contains("+aggancio")) {
+			float peso = fonteMira.startsWith("mira") ? ConfigRegole.aggancioReteMira() : ConfigRegole.aggancioMira();
+			return rete + " · aggancio " + Math.round(100 * peso) + "%";
+		}
+		if (fonteMira.contains("+apertura")) return rete + " · apertura";
+		if (fonteMira.contains("+correzione") || fonteMira.contains("+lontano")) return rete + " · correzione";
+		if (fonteMira.startsWith("mira") && ConfigRegole.miraLibera()) return "Dedicata libera · 0%";
+		return rete;
+	}
 	// Rifornimento zuppe in corso
 	private static boolean rifornendo;
 	private static int daSpostare, prossimoSpostamento, chiusuraTra;

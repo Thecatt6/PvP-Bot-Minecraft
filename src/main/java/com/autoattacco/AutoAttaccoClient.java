@@ -64,6 +64,7 @@ public class AutoAttaccoClient implements ClientModInitializer {
 	private static boolean attivo = false;
 	private static KeyMapping tastoToggle;
 	private static KeyMapping tastoRegistra;
+	static KeyMapping tastoDuello;
 	private static KeyMapping tastoBot;
 	private static KeyMapping tastoPrendoIo;
 	private static KeyMapping tastoMenu;
@@ -98,6 +99,8 @@ public class AutoAttaccoClient implements ClientModInitializer {
 
 		tastoToggle = KeyMappingHelper.registerKeyMapping(new KeyMapping(
 				"key.autoattacco.toggle", InputConstants.Type.KEYBOARD, InputConstants.KEY_K, categoria));
+		tastoDuello = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+				"key.autoattacco.duello", InputConstants.Type.KEYBOARD, InputConstants.KEY_U, categoria));
 		tastoRegistra = KeyMappingHelper.registerKeyMapping(new KeyMapping(
 				"key.autoattacco.registra", InputConstants.Type.KEYBOARD, InputConstants.KEY_J, categoria));
 		tastoBot = KeyMappingHelper.registerKeyMapping(new KeyMapping(
@@ -148,6 +151,7 @@ public class AutoAttaccoClient implements ClientModInitializer {
 		ClientTickEvents.END_CLIENT_TICK.register(AutoAttaccoClient::tick);
 		ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> {
 			Registratore.ferma();
+			RegistroDuello.ferma();
 			RegistroBot.chiudi();
 		});
 	}
@@ -174,6 +178,7 @@ public class AutoAttaccoClient implements ClientModInitializer {
 		LocalPlayer player = mc.player;
 		if (player == null || mc.level == null || mc.gameMode == null) {
 			// Uscito dal mondo: chiude tutto
+			RegistroDuello.ferma();
 			if (Registratore.attivo()) Registratore.ferma();
 			if (BotNeurale.attivo()) BotNeurale.ferma(mc);
 			return;
@@ -224,6 +229,8 @@ public class AutoAttaccoClient implements ClientModInitializer {
 
 		if (Registratore.attivo()) Registratore.tick(mc);
 		if (BotNeurale.attivo()) BotNeurale.tick(mc);
+		while (tastoDuello.consumeClick()) RegistroDuello.alterna(mc);
+		RegistroDuello.tick(mc);
 
 		if (!attivo) return;
 		if (mc.gui.screen() != null) return;              // niente attacchi con inventario/menu aperti

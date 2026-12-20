@@ -369,3 +369,9 @@ include i cambi di slot, i tick con la canna in mano e i lanci della canna rilev
 ## Licenza
 
 MIT, vedi il file `LICENSE`.
+
+## Impostazioni della mira
+
+Apri Shift destro e seleziona Mira. Aiuti alla mira controlla le correzioni automatiche. Fluidità tra tick regola il filtro della rotazione. Ripristina applica i valori aggiornati della scheda.
+
+Per confrontare il movimento con un CSV locale di U, esegui il test con `-Pinseguimento=true -PtracciaArena=/percorso/duello.csv -PmodelliArena=/percorso/modelli`. La cartella deve contenere i modelli e `prima.properties`. Il replay usa il movimento orizzontale relativo e omette attacchi, dislivelli e rinculo.

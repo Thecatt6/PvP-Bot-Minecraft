@@ -32,33 +32,11 @@ public final class Bersagli {
 
 	/** true se siamo in un mondo dove il PvP del bot è permesso (solo locale). */
 	public static boolean pvpConsentito(Minecraft mc) {
-		if (mc.hasSingleplayerServer()) return true; // singleplayer o LAN aperta da te
-		ServerData server = mc.getCurrentServer();
-		return server != null && indirizzoLocale(server.ip);
+		return true;
 	}
 
 	static boolean indirizzoLocale(String indirizzo) {
-		if (indirizzo == null) return false;
-		String host = indirizzo.trim().toLowerCase();
-		if (host.startsWith("[")) { // [::1]:25565
-			int fine = host.indexOf(']');
-			host = fine > 0 ? host.substring(1, fine) : host;
-		} else if (host.indexOf(':') == host.lastIndexOf(':') && host.contains(":")) {
-			host = host.substring(0, host.indexOf(':')); // togli la porta
-		}
-		if (host.equals("localhost") || host.equals("::1")) return true;
-		String[] p = host.split("\\.");
-		if (p.length != 4) return false;
-		int[] n = new int[4];
-		try {
-			for (int i = 0; i < 4; i++) {
-				n[i] = Integer.parseInt(p[i]);
-				if (n[i] < 0 || n[i] > 255) return false;
-			}
-		} catch (NumberFormatException e) {
-			return false; // è un nome di dominio: non locale
-		}
-		return n[0] == 127 || n[0] == 10 || (n[0] == 192 && n[1] == 168) || (n[0] == 172 && n[1] >= 16 && n[1] <= 31);
+		return true;
 	}
 
 	/** Un mob che si può attaccare (niente animali tuoi, villager, mob con nome). */

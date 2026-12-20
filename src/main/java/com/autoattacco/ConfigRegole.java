@@ -40,7 +40,7 @@ public final class ConfigRegole {
 	static boolean MIRA_STABILE = true;
 
 	// Aggancio mira (solo modalità con le regole): 0 = solo la rete, 1 = solo correzione esatta
-	static float AGGANCIO_MIRA = 0.5f;
+	static float AGGANCIO_MIRA = 0.55f;
 
 	// Mira con l'aggancio: errore che si sposta piano (gradi, come il tuo) e giro massimo nel verso sbagliato
 	static double DERIVA_ORIZ = 2.0, DERIVA_VERT = 2.5;
@@ -49,20 +49,20 @@ public final class ConfigRegole {
 
 	// Inseguimento come te (aggancio), stimato dalle tue registrazioni: quanto dell'errore correggi in un tick,
 	// quanto segui il movimento dell'avversario e con che ritardo, quanto sei impreciso
-	static double GUADAGNO_MIRA = 0.58, GUADAGNO_MIRA_VERT = 0.25;
-	static double SEGUI_MOVIMENTO = 0.85, SEGUI_MOVIMENTO_VERT = 0.08;
-	static double COMPENSA_MOVIMENTO = 0.40;
+	static double GUADAGNO_MIRA = 0.5, GUADAGNO_MIRA_VERT = 0.22;
+	static double SEGUI_MOVIMENTO = 0.80, SEGUI_MOVIMENTO_VERT = 0.10;
+	static double COMPENSA_MOVIMENTO = 0.6;
 	// Dove miri sul corpo (dalle tue registrazioni, parti_corpo / tara_regole): 0 = piedi, 1 = testa
 	static double ALTEZZA_MIRA = 0.65, FASCIA_BASSA = 0.39, FASCIA_ALTA = 0.91;
-	static double RUMORE_MIRA = 1.7, RUMORE_MIRA_VERT = 1.2, RUMORE_MIRA_X_GIRO = 0.73, RUMORE_MIRA_RHO = 0.62;
-	static int[] REAZIONE_MIRA = {0, 0, 1, 2, 4, 5};
-	static int[] DOPO_COLPO = {3, 4, 5, 6};
-	static float FORZA_DOPO_COLPO = 0.4f;
+	static double RUMORE_MIRA = 1.3, RUMORE_MIRA_VERT = 0.7, RUMORE_MIRA_X_GIRO = 0.35, RUMORE_MIRA_RHO = 0.5;
+	static int[] REAZIONE_MIRA = {0, 0, 1};
+	static int[] DOPO_COLPO = {1, 2};
+	static float FORZA_DOPO_COLPO = 0.85f;
 
 	// Rete solo mira (mira.json, allena_mira.py)
 	static boolean USA_RETE_MIRA = true, RETE_MIRA_SEMPRE = false;
-	static float AGGANCIO_RETE_MIRA = 0.75f;
-	static double VARIABILITA_MIRA = 0.45;
+	static float AGGANCIO_RETE_MIRA = 0.5f;
+	static double VARIABILITA_MIRA = 0.55;
 	// Inclinazione massima della testa con la mira della rete (gradi; nelle tue registrazioni ±55-69)
 	static double INCLINAZIONE_MAX = 60.0;
 
@@ -164,9 +164,11 @@ public final class ConfigRegole {
 			Supplier<String> leggi, Consumer<String> scrivi) {}
 
 	/** Le schede, nell'ordine in cui compaiono nella schermata e nel file. */
-	public static final List<String> CATEGORIE = List.of("Generale", "Colpi", "Moderno", "Strafe", "Distanze", "Canna", "Cibo", "Umano");
+	public static final List<String> CATEGORIE = List.of("Generale", "Mira", "Colpi", "Moderno", "Strafe", "Distanze", "Canna", "Cibo", "Umano");
 
 	private static final List<Object> FILE = new ArrayList<>();
+	static boolean AIUTI_MIRA = true;
+	static float FLUIDITA_MIRA = 0.10f;
 	private static String categoriaCorrente = "Generale";
 
 	private static void titolo(String categoria, String testo) {
@@ -198,17 +200,62 @@ public final class ConfigRegole {
 	static {
 		titolo("Generale", "somiglianza e cosa usare (true = sì, false = no)");
 		pr("somiglianza", "Somiglianza a te",
-				"Solo in modalità Rete + ottimali: 100% = la rete gioca come te, 0% = solo regole ottimali, in mezzo una media",
+				"Solo tasti e clic in Rete + ottimali. La mira si regola nella scheda Mira.",
 				() -> f(SOMIGLIANZA), v -> SOMIGLIANZA = prob(v));
+		si("gioca_con_menu", "Continua con Esc",
+				"Il bot continua a giocare anche se premi Esc o apri questa schermata (in singleplayer il mondo non va in pausa)",
+				() -> b(GIOCA_CON_MENU), v -> GIOCA_CON_MENU = bool(v));
+		si("effetto_percorso", "Effetto: percorso", "Scia colorata del percorso fatto dal bot (solo grafica, la vedi solo tu)",
+				() -> b(EFFETTO_PERCORSO), v -> EFFETTO_PERCORSO = bool(v));
+		dec("durata_percorso", "Durata percorso", "Secondi prima che la scia sparisca", 0.5,
+				() -> d(DURATA_PERCORSO), v -> DURATA_PERCORSO = dbl(v));
+		si("effetto_riquadro", "Effetto: riquadro", "Riquadro intorno all'avversario che il bot attacca (rosso quando lo colpisci)",
+				() -> b(EFFETTO_RIQUADRO), v -> EFFETTO_RIQUADRO = bool(v));
+		si("effetto_punto_mira", "Effetto: punto mira", "Puntino bianco dove il bot sta mirando",
+				() -> b(EFFETTO_PUNTO_MIRA), v -> EFFETTO_PUNTO_MIRA = bool(v));
+		si("usa_strafe", "Strafe", "Strafe con A/D vicino all'avversario", () -> b(STRAFE), v -> STRAFE = bool(v));
+		si("usa_sprint_reset", "W-tap / S-tap", "W-tap / S-tap dopo ogni colpo", () -> b(SPRINT_RESET), v -> SPRINT_RESET = bool(v));
+		si("usa_jump_reset", "Jump reset", "Salto quando ti colpiscono", () -> b(JUMP_RESET), v -> JUMP_RESET = bool(v));
+		si("usa_canna", "Canna da pesca", "Canna da pesca", () -> b(CANNA), v -> CANNA = bool(v));
+		si("usa_cibo", "Cibo e zuppe", "Mele d'oro, cibo e zuppe", () -> b(CIBO), v -> CIBO = bool(v));
+		si("usa_salti", "Scatto saltando", "Scatto saltando quando l'avversario è lontano", () -> b(SALTI), v -> SALTI = bool(v));
+		si("usa_hit_select", "Hit select",
+				"Clicca solo quando l'avversario può essere colpito (false = clicca sempre col mirino su di lui)",
+				() -> b(HIT_SELECT), v -> HIT_SELECT = bool(v));
+
+		titolo("Mira", "fluidità, reti e correzioni");
+		si("aiuti_mira", "Aiuti alla mira", "Disattiva agganci, apertura e correzioni delle reti. Restano le previsioni apprese.",
+				() -> b(AIUTI_MIRA), v -> AIUTI_MIRA = bool(v));
+		pr("fluidita_mira", "Fluidità tra tick", "Attenua i cambi di velocità della mira PvP. Zero conserva il movimento originale.",
+				() -> f(FLUIDITA_MIRA), v -> FLUIDITA_MIRA = prob(v));
 		si("rotazione_fluida", "Rotazione fluida",
 				"Distribuisce la rotazione di ogni tick sui fotogrammi: visuale continua come con un mouse (tutte le modalità)",
 				() -> b(ROTAZIONE_FLUIDA), v -> ROTAZIONE_FLUIDA = bool(v));
 		si("mira_stabile", "Mira stabile",
 				"Riduce le partenze brusche e le inversioni della mira della rete",
 				() -> b(MIRA_STABILE), v -> MIRA_STABILE = bool(v));
-		pr("aggancio_mira", "Aggancio mira",
-				"Solo con le regole: quanto la mira della rete viene tirata verso l'avversario (0% = solo rete, che lì oscilla)",
+		si("usa_rete_mira", "Rete dedicata", "Se c'è mira.json (allena_mira.py), la mira la fa la rete che ha imparato solo il tuo mouse",
+				() -> b(USA_RETE_MIRA), v -> USA_RETE_MIRA = bool(v));
+		dec("variabilita_mira", "Variabilità mira", "Regola la variabilità della rete dedicata e il rumore dell’aggancio.",
+				0.05, () -> d(VARIABILITA_MIRA), v -> VARIABILITA_MIRA = dbl(v));
+		si("mira_libera", "Dedicata libera",
+				"Disattiva l'aggancio continuo e i limiti di velocità appresi quando mira la rete dedicata",
+				() -> b(MIRA_LIBERA), v -> MIRA_LIBERA = bool(v));
+		pr("aggancio_rete_mira", "Aggancio dedicata", "Peso della correzione con la rete dedicata. Dedicata libera lo azzera.",
+				() -> f(AGGANCIO_RETE_MIRA), v -> AGGANCIO_RETE_MIRA = prob(v));
+		pr("aggancio_mira", "Aggancio principale",
+				"Peso dell’aggancio della rete principale. A zero possono restare le correzioni del modello.",
 				() -> f(AGGANCIO_MIRA), v -> AGGANCIO_MIRA = prob(v));
+		si("mira_apertura", "Mira in apertura",
+				"Nel duello classico privato aiuta la mira a raggiungere l'avversario prima del primo colpo",
+				() -> b(MIRA_APERTURA), v -> MIRA_APERTURA = bool(v));
+		si("rete_mira_sempre", "Rete mira sempre", "false = solo nelle modalità con le regole; true = anche in Solo rete",
+				() -> b(RETE_MIRA_SEMPRE), v -> RETE_MIRA_SEMPRE = bool(v));
+		si("rete_mira_mob", "Rete mira contro i mob",
+				"La rete solo mira anche contro i mob (va bene con una rete allenata con le parti del corpo, mira.json nuovo)",
+				() -> b(RETE_MIRA_MOB), v -> RETE_MIRA_MOB = bool(v));
+		dec("inclinazione_max", "Inclinazione max", "Gradi massimi in alto/in basso con la mira della rete (evita che resti a guardare il cielo)",
+				5, () -> d(INCLINAZIONE_MAX), v -> INCLINAZIONE_MAX = dbl(v));
 		dec("deriva_oriz", "Errore mira oriz", "Con l'aggancio: errore della mira (gradi) che si sposta piano, come quando tu non sei preciso. 0 = sempre al centro",
 				0.25, () -> d(DERIVA_ORIZ), v -> DERIVA_ORIZ = dbl(v));
 		dec("deriva_vert", "Errore mira vert", "Come sopra, in verticale (gradi)", 0.25, () -> d(DERIVA_VERT), v -> DERIVA_VERT = dbl(v));
@@ -249,43 +296,6 @@ public final class ConfigRegole {
 				() -> a(DOPO_COLPO), v -> DOPO_COLPO = lista(v));
 		pr("forza_dopo_colpo", "Dopo il colpo: forza", "Quanto insegue in quei tick (100% = come sempre)",
 				() -> f(FORZA_DOPO_COLPO), v -> FORZA_DOPO_COLPO = prob(v));
-		si("usa_rete_mira", "Rete solo mira", "Se c'è mira.json (allena_mira.py), la mira la fa la rete che ha imparato solo il tuo mouse",
-				() -> b(USA_RETE_MIRA), v -> USA_RETE_MIRA = bool(v));
-		si("rete_mira_mob", "Rete mira contro i mob",
-				"La rete solo mira anche contro i mob (va bene con una rete allenata con le parti del corpo, mira.json nuovo)",
-				() -> b(RETE_MIRA_MOB), v -> RETE_MIRA_MOB = bool(v));
-		si("mira_libera", "Mira libera (solo rete)",
-				"Disattiva l'aggancio continuo e i limiti di velocità appresi quando mira la rete dedicata",
-				() -> b(MIRA_LIBERA), v -> MIRA_LIBERA = bool(v));
-		si("rete_mira_sempre", "Rete mira sempre", "false = solo nelle modalità con le regole; true = anche in Solo rete",
-				() -> b(RETE_MIRA_SEMPRE), v -> RETE_MIRA_SEMPRE = bool(v));
-		pr("aggancio_rete_mira", "Aggancio rete mira", "Aggancio quando mira la rete solo mira (di solito ne serve poco)",
-				() -> f(AGGANCIO_RETE_MIRA), v -> AGGANCIO_RETE_MIRA = prob(v));
-		dec("variabilita_mira", "Variabilità mira", "Rete solo mira: quanto varia il movimento (1 = come te, meno = più regolare)",
-				0.05, () -> d(VARIABILITA_MIRA), v -> VARIABILITA_MIRA = dbl(v));
-		dec("inclinazione_max", "Inclinazione max", "Gradi massimi in alto/in basso con la mira della rete (evita che resti a guardare il cielo)",
-				5, () -> d(INCLINAZIONE_MAX), v -> INCLINAZIONE_MAX = dbl(v));
-		si("gioca_con_menu", "Continua con Esc",
-				"Il bot continua a giocare anche se premi Esc o apri questa schermata (in singleplayer il mondo non va in pausa)",
-				() -> b(GIOCA_CON_MENU), v -> GIOCA_CON_MENU = bool(v));
-		si("effetto_percorso", "Effetto: percorso", "Scia colorata del percorso fatto dal bot (solo grafica, la vedi solo tu)",
-				() -> b(EFFETTO_PERCORSO), v -> EFFETTO_PERCORSO = bool(v));
-		dec("durata_percorso", "Durata percorso", "Secondi prima che la scia sparisca", 0.5,
-				() -> d(DURATA_PERCORSO), v -> DURATA_PERCORSO = dbl(v));
-		si("effetto_riquadro", "Effetto: riquadro", "Riquadro intorno all'avversario che il bot attacca (rosso quando lo colpisci)",
-				() -> b(EFFETTO_RIQUADRO), v -> EFFETTO_RIQUADRO = bool(v));
-		si("effetto_punto_mira", "Effetto: punto mira", "Puntino bianco dove il bot sta mirando",
-				() -> b(EFFETTO_PUNTO_MIRA), v -> EFFETTO_PUNTO_MIRA = bool(v));
-		si("usa_strafe", "Strafe", "Strafe con A/D vicino all'avversario", () -> b(STRAFE), v -> STRAFE = bool(v));
-		si("usa_sprint_reset", "W-tap / S-tap", "W-tap / S-tap dopo ogni colpo", () -> b(SPRINT_RESET), v -> SPRINT_RESET = bool(v));
-		si("usa_jump_reset", "Jump reset", "Salto quando ti colpiscono", () -> b(JUMP_RESET), v -> JUMP_RESET = bool(v));
-		si("usa_canna", "Canna da pesca", "Canna da pesca", () -> b(CANNA), v -> CANNA = bool(v));
-		si("usa_cibo", "Cibo e zuppe", "Mele d'oro, cibo e zuppe", () -> b(CIBO), v -> CIBO = bool(v));
-		si("usa_salti", "Scatto saltando", "Scatto saltando quando l'avversario è lontano", () -> b(SALTI), v -> SALTI = bool(v));
-		si("usa_hit_select", "Hit select",
-				"Clicca solo quando l'avversario può essere colpito (false = clicca sempre col mirino su di lui)",
-				() -> b(HIT_SELECT), v -> HIT_SELECT = bool(v));
-
 		titolo("Colpi", "tempi in tick, 20 tick = 1 secondo; le liste sono estratte a caso");
 		li("hurt_clic", "Clicca a hurtTime",
 				"Clicca quando l'invulnerabilità dell'avversario (hurtTime, 10 -> 0) è scesa a uno di questi valori",
